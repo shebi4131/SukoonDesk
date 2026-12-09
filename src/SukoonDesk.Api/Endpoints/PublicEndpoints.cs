@@ -13,7 +13,6 @@ namespace SukoonDesk.Api.Endpoints;
 public static class PublicEndpoints
 {
     private const string CookieName = "sukoondesk.public";
-    private static readonly string[] AllowedImageTypes = ["image/jpeg", "image/png", "image/webp"];
 
     public static IEndpointRouteBuilder MapPublicEndpoints(this IEndpointRouteBuilder app)
     {
@@ -32,6 +31,8 @@ public static class PublicEndpoints
         group.MapPost("/complaints", CreateComplaintAsync);
         group.MapGet("/complaints/{number}", GetComplaintAsync);
         group.MapPost("/complaints/{number}/comments", AddCommentAsync);
+        group.MapPost("/complaints/{number}/confirm", ConfirmAsync);
+        group.MapPost("/complaints/{number}/not-resolved", NotResolvedAsync);
         group.MapPost("/complaints/{number}/attachments", UploadComplaintAttachmentAsync).DisableAntiforgery();
         group.MapPost("/complaints/{number}/comments/{commentId:guid}/attachments", UploadCommentAttachmentAsync).DisableAntiforgery();
         app.MapGet("/api/files/{id:guid}", DownloadAttachmentAsync).AllowAnonymous();
@@ -166,9 +167,9 @@ public static class PublicEndpoints
         var member = members[0];
         if (member.Membership.Status == MembershipStatus.Pending)
             return Results.Json(new { message = "Your registration is awaiting administrator approval. Accounts are normally activated within 1 hour." }, statusCode: StatusCodes.Status403Forbidden);
-        if (member.Membership.Status == MembershipStatus.Suspended)
+        if (member.Membership.Status == MembershipStatus.Suspended && !CanUsePortal(member.Membership))
             return Results.Json(new { message = "Your account is temporarily suspended. Contact your society administrator." }, statusCode: StatusCodes.Status403Forbidden);
-        if (member.Membership.Status != MembershipStatus.Active || !TenantAccess.IsAvailable(member.Tenant) ||
+        if (!CanUsePortal(member.Membership) || !TenantAccess.IsAvailable(member.Tenant) ||
             !await userManager.CheckPasswordAsync(member.Membership.User, password)) return Results.Unauthorized();
         SetCookie(http, protection, member);
         return Results.Ok(MemberPayload(member, member.Tenant));
@@ -213,6 +214,26 @@ public static class PublicEndpoints
         return Results.Created($"/api/public/complaints/{complaint.Number}", new { complaint.Number, complaint.Id, message = "Complaint submitted. It will be reviewed by the society administration before it is assigned." });
     }
 
+    private static async Task<IResult> ConfirmAsync(string number, HttpContext http, AppDbContext db, IDataProtectionProvider protection, ComplaintLifecycle lifecycle, CancellationToken cancellationToken)
+    {
+        var member = await CurrentMemberAsync(http, db, protection);
+        if (member is null) return Results.Unauthorized();
+        var complaint = await db.Complaints.SingleOrDefaultAsync(x => x.TenantId == member.TenantId && x.Number == number && x.CreatedByMembershipId == member.MembershipId, cancellationToken);
+        if (complaint is null) return Results.NotFound();
+        var error = await lifecycle.ConfirmAsync(complaint, member.MembershipId, cancellationToken);
+        return error is null ? Results.NoContent() : Results.BadRequest(new { message = error });
+    }
+
+    private static async Task<IResult> NotResolvedAsync(string number, PublicCommentRequest request, HttpContext http, AppDbContext db, IDataProtectionProvider protection, ComplaintLifecycle lifecycle, CancellationToken cancellationToken)
+    {
+        var member = await CurrentMemberAsync(http, db, protection);
+        if (member is null) return Results.Unauthorized();
+        var complaint = await db.Complaints.SingleOrDefaultAsync(x => x.TenantId == member.TenantId && x.Number == number && x.CreatedByMembershipId == member.MembershipId, cancellationToken);
+        if (complaint is null) return Results.NotFound();
+        var error = await lifecycle.NotResolvedAsync(complaint, member.MembershipId, request.Body, cancellationToken);
+        return error is null ? Results.NoContent() : Results.BadRequest(new { message = error });
+    }
+
     private static async Task<IResult> ListNotificationsAsync(HttpContext http, AppDbContext db, IDataProtectionProvider protection)
     {
         var member = await CurrentMemberAsync(http, db, protection);
@@ -231,15 +252,21 @@ public static class PublicEndpoints
         return Results.NoContent();
     }
 
+    /// <summary>Active members, and members on a timed (policy) suspension who may read but not post.</summary>
+    public static bool CanUsePortal(TenantMembership membership) =>
+        membership.Status == MembershipStatus.Active || (membership.Status == MembershipStatus.Suspended && membership.SuspendedUntil.HasValue);
+
     internal static string? SuspendedMessage(PublicMember member) =>
         member.Membership.Status == MembershipStatus.Suspended
             ? $"Your account is suspended until {ComplaintNotifier.Local(member.Membership.SuspendedUntil ?? DateTimeOffset.UtcNow)}. {member.Membership.SuspensionReason}".Trim()
             : null;
 
-    private static async Task<IResult> GetComplaintAsync(string number, HttpContext http, AppDbContext db, IDataProtectionProvider protection)
+    private static async Task<IResult> GetComplaintAsync(string number, HttpContext http, AppDbContext db, IDataProtectionProvider protection, ComplaintLifecycle lifecycle, CancellationToken cancellationToken)
     {
         var member = await CurrentMemberAsync(http, db, protection);
         if (member is null) return Results.Unauthorized();
+        if (await db.Complaints.SingleOrDefaultAsync(x => x.TenantId == member.TenantId && x.Number == number && x.CreatedByMembershipId == member.MembershipId, cancellationToken) is { } tracked)
+            await lifecycle.AutoCloseIfDueAsync(tracked, DateTimeOffset.UtcNow, cancellationToken);
         var row = await db.Complaints.AsNoTracking().AsSplitQuery()
             .Where(x => x.TenantId == member.TenantId && x.Number == number && x.CreatedByMembershipId == member.MembershipId)
             .Include(x => x.Category).Include(x => x.Comments).ThenInclude(x => x.AuthorMembership).ThenInclude(x => x.User)
@@ -295,24 +322,8 @@ public static class PublicEndpoints
 
     internal static async Task<IResult> SaveAttachmentAsync(IFormFile file, Complaint complaint, Guid? commentId, Guid uploaderId, AppDbContext db, IFileStorage storage, CancellationToken cancellationToken)
     {
-        if (file.Length == 0 || file.Length > 8 * 1024 * 1024) return Results.BadRequest(new { message = "Images must be between 1 byte and 8 MB." });
-        if (!AllowedImageTypes.Contains(file.ContentType.ToLowerInvariant())) return Results.BadRequest(new { message = "Only JPG, PNG, and WebP images are supported." });
-        var extension = file.ContentType.ToLowerInvariant() switch { "image/png" => ".png", "image/webp" => ".webp", _ => ".jpg" };
-        var storedName = $"{Guid.NewGuid():N}{extension}";
-        await using var stream = file.OpenReadStream();
-        if (!await HasValidImageSignatureAsync(stream, file.ContentType, cancellationToken))
-            return Results.BadRequest(new { message = "The uploaded file content is not a valid JPG, PNG, or WebP image." });
-        stream.Position = 0;
-        await storage.SaveAsync(StorageKeys.Complaint(complaint.TenantId, complaint.Id, storedName), stream, file.ContentType, cancellationToken);
-        var attachment = new ComplaintAttachment
-        {
-            TenantId = complaint.TenantId, ComplaintId = complaint.Id, CommentId = commentId, UploaderMembershipId = uploaderId,
-            FileName = Path.GetFileName(file.FileName), StoredName = storedName, ContentType = file.ContentType, Size = file.Length
-        };
-        db.ComplaintAttachments.Add(attachment);
-        complaint.UpdatedAt = DateTimeOffset.UtcNow;
-        await db.SaveChangesAsync(cancellationToken);
-        return Results.Created($"/api/files/{attachment.Id}", AttachmentPayload(attachment));
+        var result = await AttachmentStore.SaveAsync(file, complaint, commentId, uploaderId, db, storage, cancellationToken);
+        return result.Error is not null ? Results.BadRequest(new { message = result.Error }) : Results.Created($"/api/files/{result.Attachment!.Id}", AttachmentPayload(result.Attachment));
     }
 
     private static async Task<IResult> DownloadAttachmentAsync(Guid id, HttpContext http, ClaimsPrincipal principal, AppDbContext db, IDataProtectionProvider protection, IFileStorage storage, CancellationToken cancellationToken)
@@ -335,8 +346,8 @@ public static class PublicEndpoints
             var raw = protection.CreateProtector("SukoonDesk.PublicMember.v1").Unprotect(value);
             if (!Guid.TryParse(raw, out var id)) return null;
             var member = await db.PublicMembers.Include(x => x.Project).Include(x => x.Tenant).Include(x => x.Membership).ThenInclude(x => x.User)
-                .SingleOrDefaultAsync(x => x.Id == id && x.IsActive && x.Membership.Status == MembershipStatus.Active);
-            return member is not null && TenantAccess.IsAvailable(member.Tenant) ? member : null;
+                .SingleOrDefaultAsync(x => x.Id == id && x.IsActive);
+            return member is not null && CanUsePortal(member.Membership) && TenantAccess.IsAvailable(member.Tenant) ? member : null;
         }
         catch { return null; }
     }
@@ -355,14 +366,6 @@ public static class PublicEndpoints
         tenant = new { tenant.Id, tenant.Name, tenant.Slug }
     };
     private static object AttachmentPayload(ComplaintAttachment x) => new { x.Id, x.FileName, x.ContentType, x.Size, url = $"/api/files/{x.Id}" };
-    private static async Task<bool> HasValidImageSignatureAsync(Stream stream, string contentType, CancellationToken cancellationToken)
-    {
-        var header = new byte[12];
-        var read = await stream.ReadAsync(header.AsMemory(0, header.Length), cancellationToken);
-        if (contentType.Equals("image/jpeg", StringComparison.OrdinalIgnoreCase)) return read >= 3 && header[0] == 0xff && header[1] == 0xd8 && header[2] == 0xff;
-        if (contentType.Equals("image/png", StringComparison.OrdinalIgnoreCase)) return read >= 8 && header.AsSpan(0, 8).SequenceEqual(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 });
-        return read >= 12 && header.AsSpan(0, 4).SequenceEqual("RIFF"u8) && header.AsSpan(8, 4).SequenceEqual("WEBP"u8);
-    }
     private static string Digits(string? value) => Regex.Replace(value ?? string.Empty, "[^0-9]", string.Empty);
     private static string Address(string plotNo, string streetNo, string? block, string project) => $"Plot {plotNo}, Street {streetNo}{(string.IsNullOrWhiteSpace(block) ? "" : $", Block {block.Trim()}")}, {project}";
 }

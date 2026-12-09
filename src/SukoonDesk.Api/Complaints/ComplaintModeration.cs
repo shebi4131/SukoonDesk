@@ -25,6 +25,8 @@ public sealed class ComplaintModeration(AppDbContext db, ComplaintNotifier notif
 
     public async Task<IntakeResult> SubmitAsync(PublicMember member, PublicComplaintRequest request, CancellationToken ct)
     {
+        if (member.Membership?.Status == MembershipStatus.Suspended)
+            return new(null, PublicEndpoints.SuspendedMessage(member) ?? "Your account is suspended.");
         if (!request.PolicyAccepted) return new(null, "Please read and accept the complaint policy.");
         if (string.IsNullOrWhiteSpace(request.Title) || string.IsNullOrWhiteSpace(request.Description))
             return new(null, "Title and description are required.");

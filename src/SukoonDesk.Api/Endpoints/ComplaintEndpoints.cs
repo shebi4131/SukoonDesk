@@ -23,6 +23,7 @@ public static class ComplaintEndpoints
         group.MapPost("/{id:guid}/attachments", UploadAttachmentAsync).DisableAntiforgery();
         group.MapPost("/{id:guid}/comments/{commentId:guid}/attachments", UploadCommentAttachmentAsync).DisableAntiforgery();
         group.MapPost("/{id:guid}/status", ChangeStatusAsync);
+        group.MapPost("/{id:guid}/complete", CompleteAsync).DisableAntiforgery();
         group.MapPost("/{id:guid}/approve", ApproveAsync).RequireAuthorization(PermissionPolicyProvider.For(Permissions.ComplaintsApprove));
         group.MapPost("/{id:guid}/decline", DeclineAsync).RequireAuthorization(PermissionPolicyProvider.For(Permissions.ComplaintsApprove));
         group.MapPost("/{id:guid}/assign", AssignAsync).RequireAuthorization(PermissionPolicyProvider.For(Permissions.ComplaintsAssign));
@@ -66,9 +67,11 @@ public static class ComplaintEndpoints
         return Results.Ok(new { items, total, page, pageSize });
     }
 
-    private static async Task<IResult> GetAsync(Guid id, ClaimsPrincipal principal, AppDbContext db)
+    private static async Task<IResult> GetAsync(Guid id, ClaimsPrincipal principal, AppDbContext db, ComplaintLifecycle lifecycle, CancellationToken cancellationToken)
     {
         var (tenantId, membershipId) = Context(principal);
+        if (await db.Complaints.SingleOrDefaultAsync(x => x.Id == id && x.TenantId == tenantId, cancellationToken) is { } tracked)
+            await lifecycle.AutoCloseIfDueAsync(tracked, DateTimeOffset.UtcNow, cancellationToken);
         var row = await db.Complaints.AsNoTracking().AsSplitQuery().Where(x => x.Id == id && x.TenantId == tenantId)
             .Include(x => x.Category).Include(x => x.CreatedByMembership).ThenInclude(x => x.User)
             .Include(x => x.AssignedToMembership).ThenInclude(x => x!.User)
@@ -222,13 +225,22 @@ public static class ComplaintEndpoints
         return await PublicEndpoints.SaveAttachmentAsync(file, complaint, comment.Id, membershipId, db, storage, cancellationToken);
     }
 
-    private static async Task<IResult> ChangeStatusAsync(Guid id, StatusRequest request, ClaimsPrincipal principal, AppDbContext db, ComplaintNotifier notifier, CancellationToken cancellationToken)
+    private static async Task<IResult> ChangeStatusAsync(Guid id, StatusRequest request, ClaimsPrincipal principal, AppDbContext db, ComplaintNotifier notifier, ComplaintLifecycle lifecycle, CancellationToken cancellationToken)
     {
         var (tenantId, membershipId) = Context(principal);
         var complaint = await db.Complaints.SingleOrDefaultAsync(x => x.Id == id && x.TenantId == tenantId);
         if (complaint is null) return Results.NotFound();
         var viewer = await ComplaintViewerFactory.ForStaffAsync(db, membershipId);
         if (!ComplaintRules.IsVisible(complaint, viewer)) return Results.NotFound();
+        if (request.Status == ComplaintStatus.Resolved) return Results.BadRequest(new { message = "Use Mark completed and add a note or photo as proof." });
+        if (request.Status is ComplaintStatus.Approved or ComplaintStatus.Rejected) return Results.BadRequest(new { message = "Use Approve or Decline." });
+        if (complaint.Status == ComplaintStatus.Resolved && complaint.CreatedByMembershipId == membershipId)
+        {
+            var error = request.Status == ComplaintStatus.Closed
+                ? await lifecycle.ConfirmAsync(complaint, membershipId, cancellationToken)
+                : await lifecycle.NotResolvedAsync(complaint, membershipId, request.Note, cancellationToken);
+            return error is null ? Results.NoContent() : Results.BadRequest(new { message = error });
+        }
         if (!ComplaintRules.CanTransition(complaint, request.Status, viewer))
             return Results.BadRequest(new { message = $"Cannot move from {ComplaintRules.Label(complaint.Status)} to {ComplaintRules.Label(request.Status)}." });
 
@@ -243,6 +255,19 @@ public static class ComplaintEndpoints
             await notifier.StatusChangedAsync(complaint, cancellationToken);
         await db.SaveChangesAsync();
         return Results.NoContent();
+    }
+
+    private static async Task<IResult> CompleteAsync(Guid id, HttpRequest http, ClaimsPrincipal principal, AppDbContext db, ComplaintLifecycle lifecycle, CancellationToken cancellationToken)
+    {
+        var (tenantId, membershipId) = Context(principal);
+        var complaint = await VisibleComplaintAsync(db, tenantId, membershipId, id);
+        if (complaint is null) return Results.NotFound();
+        if (!http.HasFormContentType) return Results.BadRequest(new { message = "Send the completion note and photos as a form." });
+        var form = await http.ReadFormAsync(cancellationToken);
+        var photos = form.Files.GetFiles("photos").ToList();
+        var viewer = await ComplaintViewerFactory.ForStaffAsync(db, membershipId, cancellationToken);
+        var error = await lifecycle.CompleteAsync(complaint, viewer, form["note"].ToString(), photos, cancellationToken);
+        return error is null ? Results.NoContent() : Results.BadRequest(new { message = error });
     }
 
     private static async Task<IResult> AssignAsync(Guid id, AssignmentRequest request, ClaimsPrincipal principal, AppDbContext db, NotificationDispatcher notifications, CancellationToken cancellationToken)

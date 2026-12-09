@@ -95,6 +95,8 @@ builder.Services.AddHttpClient<IWhatsAppSender, WhatsAppSender>(client => client
 builder.Services.AddScoped<NotificationDispatcher>();
 builder.Services.AddScoped<SukoonDesk.Api.Complaints.ComplaintNotifier>();
 builder.Services.AddScoped<SukoonDesk.Api.Complaints.ComplaintModeration>();
+builder.Services.AddScoped<SukoonDesk.Api.Complaints.ComplaintLifecycle>();
+if (!args.Contains("reset-data")) builder.Services.AddHostedService<SukoonDesk.Api.Complaints.ComplaintMaintenanceService>();
 builder.Services.Configure<StorageOptions>(builder.Configuration.GetSection("Storage"));
 if ((builder.Configuration["Storage:Provider"] ?? "Local").Equals("S3", StringComparison.OrdinalIgnoreCase))
     builder.Services.AddSingleton<IFileStorage, S3FileStorage>();
