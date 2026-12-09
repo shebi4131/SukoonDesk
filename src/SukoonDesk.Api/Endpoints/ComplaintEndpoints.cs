@@ -82,15 +82,23 @@ public static class ComplaintEndpoints
             .Include(x => x.Comments).ThenInclude(x => x.Attachments)
             .Include(x => x.Attachments)
             .Include(x => x.StatusHistory).ThenInclude(x => x.ChangedByMembership).ThenInclude(x => x.User)
-            .Include(x => x.Feedback).SingleOrDefaultAsync();
+            .Include(x => x.Feedback).Include(x => x.Block).SingleOrDefaultAsync();
         if (row is null) return Results.NotFound();
-        if (!ComplaintRules.IsVisible(row, await ComplaintViewerFactory.ForStaffAsync(db, membershipId))) return Results.NotFound();
+        var viewer = await ComplaintViewerFactory.ForStaffAsync(db, membershipId);
+        if (!ComplaintRules.IsVisible(row, viewer)) return Results.NotFound();
+        var approvedBy = row.ApprovedByMembershipId is { } approverId
+            ? await db.TenantMemberships.AsNoTracking().Where(x => x.Id == approverId).Select(x => x.User.DisplayName).FirstOrDefaultAsync() : null;
         var residentContact = await db.PublicMembers.AsNoTracking().Where(x => x.MembershipId == row.CreatedByMembershipId)
             .Select(x => new { x.Phone, x.WhatsAppNumber }).FirstOrDefaultAsync();
         var complaint = new
         {
             row.Id, row.Number, row.Title, row.Description, row.Location, row.Priority, row.Status, row.DueAt,
             row.ResolvedAt, row.ClosedAt, row.CreatedAt, row.UpdatedAt, row.CreatedByMembershipId, row.AssignedToMembershipId,
+            row.ApprovedAt, approvedBy, row.DeclineReason, row.PolicyAcceptedAt,
+            statusLabel = ComplaintRules.Label(row.Status),
+            block = row.Block == null ? null : new { row.Block.Id, row.Block.Name },
+            autoCloseAt = await lifecycle.AutoCloseAtAsync(row, cancellationToken),
+            viewer = new { viewer.CanApprove, isOwner = row.CreatedByMembershipId == membershipId, allowed = ComplaintRules.AllowedTransitions(row, viewer).Select(x => x.ToString()) },
             category = new { row.Category.Id, row.Category.Name, row.Category.Color, row.Category.DefaultSlaHours },
             resident = new { row.CreatedByMembership.Id, row.CreatedByMembership.User.DisplayName, row.CreatedByMembership.User.Email, row.CreatedByMembership.UnitLabel, phone = residentContact == null ? null : residentContact.Phone, whatsAppNumber = residentContact == null ? null : residentContact.WhatsAppNumber },
             assignedTo = row.AssignedToMembership == null ? null : new { row.AssignedToMembership.Id, row.AssignedToMembership.User.DisplayName, row.AssignedToMembership.User.Email },

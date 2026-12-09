@@ -113,6 +113,10 @@ public sealed class ComplaintLifecycle(AppDbContext db, ComplaintNotifier notifi
         return expired.Count;
     }
 
+    /// <summary>When a Completed complaint will close on its own, or null when it is not Completed.</summary>
+    public async Task<DateTimeOffset?> AutoCloseAtAsync(Complaint c, CancellationToken ct) =>
+        c.Status == ComplaintStatus.Resolved && c.ResolvedAt is { } at ? at.AddHours(await AutoCloseHoursAsync(c.TenantId, ct)) : null;
+
     private async Task<int> AutoCloseHoursAsync(Guid tenantId, CancellationToken ct)
     {
         var value = await db.AppSettings.Where(x => x.TenantId == tenantId && x.Key == "complaints.autoCloseHours").Select(x => x.Value).FirstOrDefaultAsync(ct);

@@ -101,4 +101,23 @@ public class ComplaintRulesTests
         Assert.Equal("Declined", ComplaintRules.Label(ComplaintStatus.Rejected));
         Assert.Equal("In progress", ComplaintRules.Label(ComplaintStatus.InProgress));
     }
+
+    [Fact]
+    public async Task Allowed_transitions_follow_viewer_role()
+    {
+        using var t = await TestDb.CreateAsync();
+        var supervisor = await ComplaintViewerFactory.ForStaffAsync(t.Db, t.Seed.SupervisorId);
+        var admin = await ComplaintViewerFactory.ForStaffAsync(t.Db, t.Seed.AdminId);
+
+        var submitted = t.NewComplaint(ComplaintStatus.Submitted);
+        Assert.Empty(ComplaintRules.AllowedTransitions(submitted, supervisor));
+        Assert.Contains(ComplaintStatus.Approved, ComplaintRules.AllowedTransitions(submitted, admin));
+        Assert.Contains(ComplaintStatus.Rejected, ComplaintRules.AllowedTransitions(submitted, admin));
+
+        var assigned = t.NewComplaint(ComplaintStatus.Assigned, assignedTo: t.Seed.SupervisorId);
+        var work = ComplaintRules.AllowedTransitions(assigned, supervisor);
+        Assert.Contains(ComplaintStatus.InProgress, work);
+        Assert.Contains(ComplaintStatus.Resolved, work);
+        Assert.DoesNotContain(ComplaintStatus.Closed, work);
+    }
 }

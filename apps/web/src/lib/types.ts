@@ -120,6 +120,13 @@ export type ComplaintDetail = {
   comments: Array<{ id: string; body: string; isInternal: boolean; createdAt: string; author: string; authorMembershipId: string; attachments: Attachment[] }>
   history: Array<{ id: string; fromStatus: string | null; toStatus: string; note: string; createdAt: string; actor: string }>
   feedback: { rating: number; comment: string; createdAt: string } | null
+  approvedAt: string | null
+  approvedBy: string | null
+  declineReason: string | null
+  statusLabel: string
+  block: { id: string; name: string } | null
+  autoCloseAt: string | null
+  viewer: { canApprove: boolean; isOwner: boolean; allowed: string[] }
 }
 
 export type Attachment = { id: string; fileName: string; contentType: string; size: number; url: string }
@@ -166,6 +173,14 @@ export type PublicComplaint = {
   attachments: Attachment[]
   comments: Array<{ id: string; body: string; createdAt: string; author: string; attachments: Attachment[] }>
   history: Array<{ toStatus: string; note: string; createdAt: string }>
+  statusLabel: string
+  approvedAt: string | null
+  resolvedAt: string | null
+  closedAt: string | null
+  declineReason: string | null
+  block: string | null
+  supervisor: { name: string; phone: string | null } | null
+  autoCloseAt: string | null
 }
 
 export type Member = {

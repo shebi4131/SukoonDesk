@@ -69,6 +69,9 @@ public static class ComplaintRules
         };
     }
 
+    public static ComplaintStatus[] AllowedTransitions(Complaint c, ComplaintViewer v) =>
+        Enum.GetValues<ComplaintStatus>().Where(to => to != c.Status && CanTransition(c, to, v)).ToArray();
+
     public static bool IsOverdue(Complaint c, DateTimeOffset now) => !NotOverdue.Contains(c.Status) && c.DueAt < now;
 
     public static string Label(ComplaintStatus s) => s switch

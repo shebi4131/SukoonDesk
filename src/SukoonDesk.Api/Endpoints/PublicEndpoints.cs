@@ -293,11 +293,17 @@ public static class PublicEndpoints
             .Where(x => x.TenantId == member.TenantId && x.Number == number && x.CreatedByMembershipId == member.MembershipId)
             .Include(x => x.Category).Include(x => x.Comments).ThenInclude(x => x.AuthorMembership).ThenInclude(x => x.User)
             .Include(x => x.Comments).ThenInclude(x => x.Attachments).Include(x => x.Attachments)
-            .Include(x => x.StatusHistory).SingleOrDefaultAsync();
+            .Include(x => x.StatusHistory).Include(x => x.Block)
+            .Include(x => x.AssignedToMembership).ThenInclude(x => x!.User).SingleOrDefaultAsync();
         if (row is null) return Results.NotFound(new { message = "Complaint not found for this member." });
+        var approved = !ComplaintRules.ModerationStatuses.Contains(row.Status);
         return Results.Ok(new
         {
             row.Number, row.Title, row.Description, row.Location, row.Priority, row.Status, row.DueAt, row.CreatedAt, row.UpdatedAt,
+            statusLabel = ComplaintRules.Label(row.Status), row.ApprovedAt, row.ResolvedAt, row.ClosedAt, row.DeclineReason,
+            block = row.Block == null ? null : row.Block.Name,
+            supervisor = approved && row.AssignedToMembership != null ? new { name = row.AssignedToMembership.User.DisplayName, phone = row.AssignedToMembership.User.PhoneNumber } : null,
+            autoCloseAt = await lifecycle.AutoCloseAtAsync(row, cancellationToken),
             category = row.Category.Name,
             attachments = row.Attachments.Where(x => x.CommentId == null).Select(AttachmentPayload),
             comments = row.Comments.Where(x => !x.IsInternal).OrderBy(x => x.CreatedAt).Select(x => new

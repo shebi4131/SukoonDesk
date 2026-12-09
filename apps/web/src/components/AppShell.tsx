@@ -35,6 +35,7 @@ export function AppShell() {
   const queryClient = useQueryClient()
   const notifications = useQuery({ queryKey: ['notifications'], queryFn: () => api<NotificationFeed>('/api/notifications/'), refetchInterval: 30_000 })
   const markRead = useMutation({ mutationFn: (id: string) => api<void>(`/api/notifications/${id}/read`, { method: 'POST' }), onSuccess: () => queryClient.invalidateQueries({ queryKey: ['notifications'] }) })
+  const queue = useQuery({ queryKey: ['complaints', 'queue-count'], queryFn: () => api<{ total: number }>('/api/complaints/?status=Submitted&pageSize=1'), enabled: hasPermission('complaints.approve'), refetchInterval: 60_000 })
   const readAll = useMutation({ mutationFn: () => api<void>('/api/notifications/read-all', { method: 'POST' }), onSuccess: () => queryClient.invalidateQueries({ queryKey: ['notifications'] }) })
 
   const logout = async () => {
@@ -65,7 +66,7 @@ export function AppShell() {
             ? hasPermission('complaints.view_own') || hasPermission('complaints.view_all')
             : hasPermission(item.permission)).map(({ icon: Icon, ...item }) => (
             <NavLink key={item.to} to={item.to} end={item.end} onClick={() => setMenuOpen(false)}>
-              <Icon size={19} /><span>{item.label}</span>
+              <Icon size={19} /><span>{item.label}</span>{item.to === '/app/complaints' && !!queue.data?.total && <b className="nav-badge" title={`${queue.data.total} awaiting approval`}>{queue.data.total}</b>}
             </NavLink>
           ))}
           {user?.isPlatformAdmin && <><p>Platform</p><NavLink to="/app/platform" onClick={() => setMenuOpen(false)}><Building2 size={19} /><span>Tenant administration</span></NavLink></>}
@@ -79,7 +80,7 @@ export function AppShell() {
           <button className="icon-button mobile-menu" onClick={() => setMenuOpen(true)} aria-label="Open menu"><Menu size={21} /></button>
           <div className="header-spacer" />
           <LanguageSwitcher />
-          <div className="notification-wrap" ref={notificationRef}><button className="icon-button notification-button" aria-label="Notifications" onClick={() => setNotificationsOpen(x => !x)}><Bell size={20} />{!!notifications.data?.unreadCount && <span />}</button>{notificationsOpen && <div className="notification-menu"><header><div><strong>Notifications</strong><small>{notifications.data?.unreadCount ?? 0} unread</small></div><button onClick={() => readAll.mutate()}><CheckCheck size={15} /> Mark all read</button></header><div>{notifications.data?.items.map(item => <button className={item.isRead ? '' : 'unread'} key={item.id} onClick={() => { if (!item.isRead) markRead.mutate(item.id); setNotificationsOpen(false); if (item.link) navigate(item.link) }}><i className={`notification-type ${item.type}`} /><span><strong>{item.title}</strong><small>{item.message}</small><time>{relativeTime(item.createdAt)}</time></span></button>)}{!notifications.data?.items.length && <p>No notifications yet.</p>}</div></div>}</div>
+          <div className="notification-wrap" ref={notificationRef}><button className="icon-button notification-button" aria-label="Notifications" onClick={() => setNotificationsOpen(x => !x)}><Bell size={20} />{!!notifications.data?.unreadCount && <span />}</button>{notificationsOpen && <div className="notification-menu"><header><div><strong>Notifications</strong><small>{notifications.data?.unreadCount ?? 0} unread</small></div><button onClick={() => readAll.mutate()}><CheckCheck size={15} /> Mark all read</button></header><div>{notifications.data?.items.map(item => <button className={item.isRead ? '' : 'unread'} key={item.id} onClick={() => { if (!item.isRead) markRead.mutate(item.id); setNotificationsOpen(false); if (item.link) navigate(item.link) }}><i className={`notification-type ${item.type}`} /><span><strong>{item.title}</strong><small>{item.message}</small><time>{relativeTime(item.createdAt)}</time></span></button>)}{!notifications.data?.items.length && <p>No notifications yet.</p>}</div><button className="notification-menu-footer" onClick={() => { setNotificationsOpen(false); navigate('/app/notifications') }}>View all notifications</button></div>}</div>
           <div className="profile-wrap" ref={profileRef}>
             <button className="profile-button" onClick={() => setProfileOpen(value => !value)}>
               <span className="profile-avatar">{user?.displayName.split(' ').map(x => x[0]).slice(0, 2).join('')}</span>
