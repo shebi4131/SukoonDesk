@@ -1,15 +1,17 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, FileImage, MapPin, MessageCircle, Pencil, Phone, Save, Send, Star, Trash2, UserRound, UserRoundCheck, X } from 'lucide-react'
+import { ArrowLeft, MapPin, MessageCircle, Pencil, Phone, Save, Send, Star, Trash2, UserRound, UserRoundCheck, X } from 'lucide-react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api, ApiError } from '../lib/api'
 import type { ComplaintDetail } from '../lib/types'
-import { dateTime, relativeTime, statusLabel, whatsAppHref } from '../lib/format'
+import { relativeTime, statusLabel, whatsAppHref } from '../lib/format'
 import { useAuth } from '../auth/auth-context'
 import { useConfirm } from '../components/ConfirmProvider'
 import { StatusTracker } from '../components/StatusTracker'
 import { EvidenceGallery } from '../components/EvidenceGallery'
 import { ComplaintActions } from '../components/ComplaintActions'
+import { ActivityTimeline, KeyDates } from '../components/ComplaintTimeline'
+import { PhotoPicker } from '../components/EvidencePicker'
 
 type Assignee = { id: string; displayName: string; email: string; unitLabel: string }
 const assignable = ['Approved', 'Assigned', 'InProgress', 'WaitingOnResident', 'Reopened']
@@ -26,7 +28,7 @@ export function ComplaintDetailPage() {
   const [rating, setRating] = useState(0)
   const [feedback, setFeedback] = useState('')
   const [error, setError] = useState('')
-  const [replyImage, setReplyImage] = useState<File | null>(null)
+  const [replyPhotos, setReplyPhotos] = useState<File[]>([])
   const [editing, setEditing] = useState(false)
   const [editDraft, setEditDraft] = useState({ title: '', description: '', location: '', categoryId: '', priority: 'Normal' })
   const detail = useQuery({ queryKey: ['complaint', id], queryFn: () => api<ComplaintDetail>(`/api/complaints/${id}`), retry: false })
@@ -37,9 +39,9 @@ export function ComplaintDetailPage() {
   const addComment = useMutation({
     mutationFn: async () => {
       const result = await api<{ id: string }>(`/api/complaints/${id}/comments`, { method: 'POST', body: JSON.stringify({ body: comment, isInternal: internal }) })
-      if (replyImage) { const body = new FormData(); body.append('file', replyImage); await api(`/api/complaints/${id}/comments/${result.id}/attachments`, { method: 'POST', body }) }
+      for (const photo of replyPhotos) { const body = new FormData(); body.append('file', photo); await api(`/api/complaints/${id}/comments/${result.id}/attachments`, { method: 'POST', body }) }
     },
-    onError, onSuccess: async () => { setComment(''); setReplyImage(null); setInternal(false); await refresh() },
+    onError, onSuccess: async () => { setComment(''); setReplyPhotos([]); setInternal(false); await refresh() },
   })
   const assign = useMutation({ mutationFn: (membershipId: string) => api<void>(`/api/complaints/${id}/assign`, { method: 'POST', body: JSON.stringify({ membershipId, note: '' }) }), onError, onSuccess: refresh })
   const submitFeedback = useMutation({ mutationFn: () => api<void>(`/api/complaints/${id}/feedback`, { method: 'POST', body: JSON.stringify({ rating, comment: feedback }) }), onError, onSuccess: refresh })
@@ -56,10 +58,6 @@ export function ComplaintDetailPage() {
   const canEditComments = hasPermission('comments.edit')
   const canDeleteComments = hasPermission('comments.delete')
   const inModeration = item.status === 'Submitted' || item.status === 'Acknowledged'
-  const dates: Array<[string, string | null]> = [
-    ['Submitted', item.createdAt], ['Approved', item.approvedAt], ['Target date', inModeration ? null : item.dueAt],
-    ['Completed', item.resolvedAt], ['Closes automatically', item.autoCloseAt], ['Closed', item.closedAt],
-  ]
 
   return <div className="complaint-page">
     <Link className="back-to-list" to="/app/complaints"><ArrowLeft size={16} /> Complaints</Link>
@@ -119,7 +117,7 @@ export function ComplaintDetailPage() {
           {!inModeration && item.status !== 'Rejected' && <div className="reply-box">
             <textarea rows={3} value={comment} onChange={e => setComment(e.target.value)} placeholder="Write an update or ask a question" />
             <div className="reply-tools">
-              <label className="reply-attachment"><FileImage size={16} /> {replyImage ? replyImage.name : 'Attach photo'}<input type="file" accept="image/jpeg,image/png,image/webp" onChange={e => setReplyImage(e.target.files?.[0] ?? null)} /></label>
+              <PhotoPicker photos={replyPhotos} onChange={setReplyPhotos} max={1} label="Attach photo" />
               {hasPermission('complaints.view_all') && <label className="check-label"><input type="checkbox" checked={internal} onChange={e => setInternal(e.target.checked)} /> Internal note</label>}
               <button className="button button-primary" disabled={!comment.trim() || addComment.isPending} onClick={() => addComment.mutate()}><Send size={16} /> {addComment.isPending ? 'Posting…' : 'Post reply'}</button>
             </div>
@@ -153,15 +151,14 @@ export function ComplaintDetailPage() {
 
         <section className="panel side-card">
           <h2>Key dates</h2>
-          <dl className="key-dates">{dates.filter(([, value]) => value).map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{dateTime(value!)}</dd></div>)}</dl>
-          {item.approvedBy && <small className="muted-note">Approved by {item.approvedBy}</small>}
+          <KeyDates submittedAt={item.createdAt} approvedAt={item.approvedAt} approvedBy={item.approvedBy} dueAt={inModeration ? null : item.dueAt} resolvedAt={item.resolvedAt} autoCloseAt={item.autoCloseAt} closedAt={item.closedAt} open={!['Closed', 'Rejected', 'Cancelled'].includes(item.status)} />
         </section>
 
         {item.feedback && <section className="panel side-card received-feedback"><h2>Resident feedback</h2><div>{[1, 2, 3, 4, 5].map(x => <Star key={x} className={x <= item.feedback!.rating ? 'filled' : ''} />)}</div><p>{item.feedback.comment || 'No written feedback.'}</p></section>}
 
         <section className="panel side-card">
           <h2>Activity</h2>
-          <ol className="activity-list">{[...item.history].reverse().map(event => <li key={event.id}><strong>{statusLabel(event.toStatus)}</strong>{event.note && <p>{event.note}</p>}<small>{event.actor} · {relativeTime(event.createdAt)}</small></li>)}</ol>
+          <ActivityTimeline events={item.history} />
         </section>
       </aside>
     </div>

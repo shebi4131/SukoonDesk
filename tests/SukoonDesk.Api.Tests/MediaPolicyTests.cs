@@ -84,6 +84,7 @@ public class MediaPolicyTests
     {
         var (t, c, s) = await SetupAsync(ComplaintStatus.Assigned);
         using var _ = t;
+        c.CreatedAt = DateTimeOffset.UtcNow - AttachmentStore.EvidenceGrace - TimeSpan.FromMinutes(1);
         Assert.NotNull((await Save(t, c, s, File(JpegHead, "image/jpeg"))).Error);
     }
 

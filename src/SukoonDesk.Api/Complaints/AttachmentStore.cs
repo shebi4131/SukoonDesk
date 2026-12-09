@@ -78,10 +78,36 @@ public static class AttachmentStore
         if (file.Length == 0 || file.Length > MediaPolicy.MaxBytes(kind.Value)) return new(null, $"File is empty or too large. Allowed: {MediaPolicy.Describe(kind.Value)}.");
         if (commentId is null)
         {
-            if (complaint.Status != ComplaintStatus.Submitted) return new(null, "Evidence can only be added before the complaint is approved.");
+            if (!CanAddEvidence(complaint, DateTimeOffset.UtcNow)) return new(null, "Evidence can only be added before the complaint is approved.");
+            await EvidenceLock.WaitAsync(ct);
+        }
+        try
+        {
+            return await SaveCheckedAsync(file, kind.Value, complaint, commentId, uploaderId, db, storage, ct);
+        }
+        finally
+        {
+            if (commentId is null) EvidenceLock.Release();
+        }
+    }
+
+    /// <summary>Uploads that start right after submitting can still finish if the office approves within a few minutes.</summary>
+    public static readonly TimeSpan EvidenceGrace = TimeSpan.FromMinutes(15);
+
+    // One evidence upload at a time, so parallel uploads can't both pass the per-type limit check.
+    private static readonly SemaphoreSlim EvidenceLock = new(1, 1);
+
+    public static bool CanAddEvidence(Complaint c, DateTimeOffset now) =>
+        c.Status is ComplaintStatus.Submitted or ComplaintStatus.Acknowledged ||
+        (c.CreatedAt >= now - EvidenceGrace && c.Status is not (ComplaintStatus.Rejected or ComplaintStatus.Cancelled or ComplaintStatus.Closed));
+
+    private static async Task<AttachmentResult> SaveCheckedAsync(IFormFile file, MediaKind kind, Complaint complaint, Guid? commentId, Guid uploaderId, AppDbContext db, IFileStorage storage, CancellationToken ct)
+    {
+        if (commentId is null)
+        {
             var existing = await db.ComplaintAttachments.Where(x => x.ComplaintId == complaint.Id && x.CommentId == null).Select(x => x.ContentType).ToListAsync(ct);
-            if (existing.Count(x => MediaPolicy.Classify(x) == kind) >= MediaPolicy.MaxCount(kind.Value))
-                return new(null, $"This complaint already has the maximum evidence of this type ({MediaPolicy.Describe(kind.Value)}).");
+            if (existing.Count(x => MediaPolicy.Classify(x) == kind) >= MediaPolicy.MaxCount(kind))
+                return new(null, $"This complaint already has the maximum evidence of this type ({MediaPolicy.Describe(kind)}).");
         }
         await using var stream = file.OpenReadStream();
         if (!await MediaPolicy.HasValidSignatureAsync(stream, file.ContentType, ct)) return new(null, "The uploaded file content does not match its type.");

@@ -6,6 +6,7 @@ import './pricing.css'
 import './enhancements.css'
 import './i18n/i18n.css'
 import './fechs.css'
+import './resident.css'
 import App from './App.tsx'
 import { I18nProvider } from './i18n/I18nProvider'
 

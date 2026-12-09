@@ -19,7 +19,7 @@ export function ComplaintsPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const canApprove = hasPermission('complaints.approve')
   const assigneeId = searchParams.get('assignee') ?? ''
-  const [view, setView] = useState<'queue' | 'all'>(canApprove && !assigneeId ? 'queue' : 'all')
+  const [view, setView] = useState<'queue' | 'all'>('all')
   const [pickedStatus, setStatus] = useState('')
   const status = view === 'queue' ? 'Submitted' : pickedStatus
   const [search, setSearch] = useState('')
@@ -39,7 +39,7 @@ export function ComplaintsPage() {
 
   return <>
     <div className="page-heading"><div><p className="breadcrumb">Operations / Complaints</p><h1>Complaint workspace</h1><p>Receive, assign, and resolve every community concern from one queue.</p></div>{canCreate && <button className="button button-primary" onClick={() => setDraft(emptyDraft)}><MessageSquarePlus size={18} /> New complaint</button>}</div>
-    {canApprove && <div className="segmented-tabs" role="tablist"><button role="tab" aria-selected={view === 'queue'} className={view === 'queue' ? 'active' : ''} onClick={() => setView('queue')}>Awaiting approval{!!queue.data?.total && <span className="tab-count">{queue.data.total}</span>}</button><button role="tab" aria-selected={view === 'all'} className={view === 'all' ? 'active' : ''} onClick={() => setView('all')}>All complaints</button></div>}
+    {canApprove && <div className="segmented-tabs" role="tablist"><button role="tab" aria-selected={view === 'all'} className={view === 'all' ? 'active' : ''} onClick={() => setView('all')}>All complaints</button><button role="tab" aria-selected={view === 'queue'} className={view === 'queue' ? 'active' : ''} onClick={() => setView('queue')}>Awaiting approval{!!queue.data?.total && <span className="tab-count">{queue.data.total}</span>}</button></div>}
     {assigneeId && <div className="filter-note">Showing complaints assigned to one supervisor. <button className="link-button" onClick={() => setSearchParams({})}>Show everyone’s</button></div>}
     {view === 'queue' && complaints.data?.items.length === 0 && <section className="panel empty-state"><h2>Nothing waiting for approval</h2><p>New resident complaints appear here first. Nobody else can see them until you approve them.</p></section>}
     <div className="complaint-summary-strip"><span><strong>{complaints.data?.total ?? 0}</strong> Total</span><span><strong>{complaints.data?.items.filter(x => x.isOverdue).length ?? 0}</strong> Overdue in view</span><span><strong>{complaints.data?.items.filter(x => x.status === 'InProgress').length ?? 0}</strong> In progress</span></div>

@@ -30,16 +30,23 @@ public sealed class ComplaintLifecycle(AppDbContext db, ComplaintNotifier notifi
         };
         db.ComplaintComments.Add(comment);
         await db.SaveChangesAsync(ct);
+        var stored = new List<ComplaintAttachment>();
         foreach (var photo in photos)
         {
             var saved = await AttachmentStore.SaveAsync(photo, c, comment.Id, actor.MembershipId, db, storage, ct);
             if (saved.Error is not null)
             {
-                await db.ComplaintAttachments.Where(x => x.CommentId == comment.Id).ExecuteDeleteAsync(ct);
+                // Undo the photos already saved for this completion: their files, their rows and the comment.
+                foreach (var a in stored)
+                {
+                    await storage.DeleteAsync(StorageKeys.Complaint(a.TenantId, a.ComplaintId, a.StoredName), ct);
+                    db.ComplaintAttachments.Remove(a);
+                }
                 db.ComplaintComments.Remove(comment);
                 await db.SaveChangesAsync(ct);
                 return saved.Error;
             }
+            stored.Add(saved.Attachment!);
         }
 
         var now = DateTimeOffset.UtcNow;
@@ -65,6 +72,8 @@ public sealed class ComplaintLifecycle(AppDbContext db, ComplaintNotifier notifi
     public async Task<string?> NotResolvedAsync(Complaint c, Guid residentId, string? reason, CancellationToken ct)
     {
         if (!ComplaintRules.CanTransition(c, ComplaintStatus.Reopened, ComplaintViewer.Resident(residentId))) return "Only the resident can reopen a completed complaint.";
+        if (await db.TenantMemberships.AnyAsync(x => x.Id == residentId && x.Status == MembershipStatus.Suspended, ct))
+            return "Your account is suspended, so you can't send this complaint back right now.";
         var now = DateTimeOffset.UtcNow;
         var text = reason?.Trim() ?? string.Empty;
         Move(c, ComplaintStatus.Reopened, residentId, string.IsNullOrEmpty(text) ? "Resident says the issue is not resolved" : $"Resident says the issue is not resolved: {text}", now);
@@ -90,11 +99,17 @@ public sealed class ComplaintLifecycle(AppDbContext db, ComplaintNotifier notifi
     {
         if (c.Status != ComplaintStatus.Resolved || c.ResolvedAt is null) return false;
         if (c.ResolvedAt.Value.AddHours(await AutoCloseHoursAsync(c.TenantId, ct)) > now) return false;
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        // Claim the close in the database first, so a page load and the background job can't both close it and email twice.
+        var claimed = await db.Complaints.Where(x => x.Id == c.Id && x.Status == ComplaintStatus.Resolved)
+            .ExecuteUpdateAsync(s => s.SetProperty(x => x.Status, ComplaintStatus.Closed).SetProperty(x => x.ClosedAt, now), ct);
+        if (claimed == 0) return false;
         var actor = c.AssignedToMembershipId ?? c.ApprovedByMembershipId ?? c.CreatedByMembershipId;
         Move(c, ComplaintStatus.Closed, actor, "Automatically closed 24 hours after completion", now);
         c.ClosedAt = now;
         await notifier.ClosedAsync(c, automatic: true, ct);
         await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
         return true;
     }
 

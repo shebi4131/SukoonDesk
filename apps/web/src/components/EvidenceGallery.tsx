@@ -1,21 +1,24 @@
-import { useRef, useState } from 'react'
-import { X } from 'lucide-react'
+import { useState } from 'react'
+import { Expand, Mic, Video } from 'lucide-react'
 import type { Attachment } from '../lib/types'
-import { useDismiss } from '../lib/useDismiss'
+import { Lightbox } from './Lightbox'
 
-/** Photos open in a lightbox; voice notes and videos play inline. */
-export function EvidenceGallery({ attachments }: { attachments: Attachment[] }) {
-  const [open, setOpen] = useState<Attachment | null>(null)
-  const ref = useRef<HTMLDivElement>(null)
-  useDismiss(ref, !!open, () => setOpen(null))
+/** Photos as tappable tiles that open a full-screen viewer; voice notes and videos play inline. */
+export function EvidenceGallery({ attachments, empty = 'No photos, voice note or video were attached.', compact = false }: { attachments: Attachment[]; empty?: string | null; compact?: boolean }) {
+  const [open, setOpen] = useState<number | null>(null)
   const images = attachments.filter(a => a.contentType.startsWith('image/'))
   const audio = attachments.filter(a => a.contentType.startsWith('audio/'))
   const video = attachments.filter(a => a.contentType.startsWith('video/'))
-  if (!attachments.length) return <p className="muted-note">No photos, voice note or video were attached.</p>
-  return <div className="evidence-gallery">
-    {images.length > 0 && <div className="evidence-images">{images.map(img => <button type="button" key={img.id} onClick={() => setOpen(img)} aria-label={`Open ${img.fileName}`}><img src={img.url} alt={img.fileName} loading="lazy" /></button>)}</div>}
-    {audio.map(a => <div className="evidence-media" key={a.id}><small>Voice note</small><audio controls preload="metadata" src={a.url} /></div>)}
-    {video.map(v => <div className="evidence-media" key={v.id}><small>Video</small><video controls preload="metadata" src={v.url} /></div>)}
-    {open && <div className="lightbox" role="dialog" aria-modal="true" aria-label={open.fileName}><div ref={ref}><img src={open.url} alt={open.fileName} /><button type="button" className="lightbox-close" onClick={() => setOpen(null)} aria-label="Close"><X size={18} /></button></div></div>}
+  if (!attachments.length) return empty ? <p className="muted-note">{empty}</p> : null
+  return <div className={`eg ${compact ? 'compact' : ''}`}>
+    {images.length > 0 && <div className={`eg-photos n${Math.min(images.length, 3)}`}>
+      {images.map((img, i) => <button type="button" key={img.id} className="eg-photo" onClick={() => setOpen(i)} aria-label={`View photo ${i + 1} of ${images.length}`}>
+        <img src={img.url} alt="" loading="lazy" />
+        <span className="eg-zoom"><Expand size={14} /></span>
+      </button>)}
+    </div>}
+    {audio.map(a => <div className="eg-media" key={a.id}><span className="eg-icon"><Mic size={16} /></span><div><strong>Voice note</strong><audio controls preload="metadata" src={a.url} /></div></div>)}
+    {video.map(v => <div className="eg-media eg-video" key={v.id}><span className="eg-label"><Video size={14} /> Video</span><video controls playsInline preload="metadata" src={v.url} /></div>)}
+    {open !== null && <Lightbox items={images.map(x => ({ url: x.url, name: x.fileName }))} index={open} onIndex={setOpen} onClose={() => setOpen(null)} />}
   </div>
 }

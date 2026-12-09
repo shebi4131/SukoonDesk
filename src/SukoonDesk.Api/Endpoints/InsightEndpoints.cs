@@ -69,7 +69,7 @@ public static class InsightEndpoints
         var viewer = await ComplaintViewerFactory.ForStaffAsync(db, membershipId);
         var report = await BuildReportAsync(tenantId, viewer, db, from, to, status, categoryId, priority, phase);
         var (fromDate, toDate) = Range(from, to);
-        var supervisors = await SupervisorReport.BuildAsync(db, tenantId, fromDate, toDate, DateTimeOffset.UtcNow, CancellationToken.None);
+        var supervisors = SupervisorReport.ForViewer(await SupervisorReport.BuildAsync(db, tenantId, fromDate, toDate, DateTimeOffset.UtcNow, CancellationToken.None), viewer);
         return Results.File(ReportPdfBuilder.Build(report, supervisors), "application/pdf", $"SukoonDesk-report-{DateTime.UtcNow:yyyyMMdd}.pdf");
     }
 
@@ -83,9 +83,10 @@ public static class InsightEndpoints
 
     private static async Task<IResult> SupervisorsAsync(ClaimsPrincipal principal, AppDbContext db, string? from, string? to, CancellationToken cancellationToken)
     {
-        var (tenantId, _) = ComplaintEndpoints.Context(principal);
+        var (tenantId, membershipId) = ComplaintEndpoints.Context(principal);
+        var viewer = await ComplaintViewerFactory.ForStaffAsync(db, membershipId);
         var (start, end) = Range(from, to);
-        return Results.Ok(await SupervisorReport.BuildAsync(db, tenantId, start, end, DateTimeOffset.UtcNow, cancellationToken));
+        return Results.Ok(SupervisorReport.ForViewer(await SupervisorReport.BuildAsync(db, tenantId, start, end, DateTimeOffset.UtcNow, cancellationToken), viewer));
     }
 
     private static async Task<ReportData> BuildReportAsync(Guid tenantId, ComplaintViewer viewer, AppDbContext db,

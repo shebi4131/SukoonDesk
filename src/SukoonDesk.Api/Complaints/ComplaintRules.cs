@@ -27,7 +27,7 @@ public static class ComplaintViewerFactory
 public static class ComplaintRules
 {
     /// <summary>Statuses only the resident and approvers may see.</summary>
-    public static readonly ComplaintStatus[] ModerationStatuses = [ComplaintStatus.Submitted, ComplaintStatus.Rejected];
+    public static readonly ComplaintStatus[] ModerationStatuses = [ComplaintStatus.Submitted, ComplaintStatus.Acknowledged, ComplaintStatus.Rejected];
 
     private static readonly ComplaintStatus[] NotOverdue =
         [ComplaintStatus.Submitted, ComplaintStatus.Resolved, ComplaintStatus.Closed, ComplaintStatus.Rejected, ComplaintStatus.Cancelled];

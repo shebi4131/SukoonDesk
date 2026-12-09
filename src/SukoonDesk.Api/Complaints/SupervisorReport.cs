@@ -10,6 +10,10 @@ public sealed record SupervisorReportRow(
 
 public static class SupervisorReport
 {
+    /// <summary>Approvers and managers who see every complaint get every row; anyone else only their own.</summary>
+    public static IReadOnlyList<SupervisorReportRow> ForViewer(IReadOnlyList<SupervisorReportRow> rows, ComplaintViewer viewer) =>
+        viewer.CanApprove || viewer.CanViewAll ? rows : rows.Where(x => x.MembershipId == viewer.MembershipId).ToList();
+
     private static readonly ComplaintStatus[] Finished = [ComplaintStatus.Resolved, ComplaintStatus.Closed, ComplaintStatus.Rejected, ComplaintStatus.Cancelled];
 
     /// <summary>Per-assignee performance for complaints created in [from, to). Durations are measured from the first Assigned event.</summary>

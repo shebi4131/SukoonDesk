@@ -13,6 +13,11 @@ public enum BlockDeleteOutcome { Deleted, NotFound, InUse }
 
 public static class BlockService
 {
+    /// <summary>Statuses that do not count towards a block's open complaints.</summary>
+    public static readonly ComplaintStatus[] NotOpen = [ComplaintStatus.Submitted, ComplaintStatus.Acknowledged, ComplaintStatus.Closed, ComplaintStatus.Rejected, ComplaintStatus.Cancelled];
+
+    public static bool CountsAsOpen(ComplaintStatus status) => !NotOpen.Contains(status);
+
     public static string NormalizeCode(string? code, string name) =>
         (string.IsNullOrWhiteSpace(code) ? name : code).Trim().ToUpperInvariant().Replace("BLOCK ", "").Trim();
 
@@ -91,7 +96,7 @@ public static class BlockEndpoints
     private static async Task<IResult> ListAsync(ClaimsPrincipal principal, AppDbContext db)
     {
         var (tenantId, _) = ComplaintEndpoints.Context(principal);
-        ComplaintStatus[] closed = [ComplaintStatus.Closed, ComplaintStatus.Rejected, ComplaintStatus.Cancelled];
+        var notOpen = BlockService.NotOpen;
         var rows = await db.Blocks.AsNoTracking().Where(x => x.TenantId == tenantId)
             .OrderBy(x => x.Project.SortOrder).ThenBy(x => x.SortOrder).ThenBy(x => x.Name)
             .Select(x => new
@@ -99,7 +104,7 @@ public static class BlockEndpoints
                 x.Id, x.Name, x.Code, x.IsActive, x.SortOrder, x.ProjectId,
                 project = new { x.Project.Id, x.Project.Name, x.Project.Code },
                 supervisor = x.SupervisorMembership == null ? null : new { x.SupervisorMembership.Id, x.SupervisorMembership.User.DisplayName },
-                openComplaints = db.Complaints.Count(c => c.BlockId == x.Id && !closed.Contains(c.Status)),
+                openComplaints = db.Complaints.Count(c => c.BlockId == x.Id && !notOpen.Contains(c.Status)),
                 residents = db.PublicMembers.Count(m => m.BlockId == x.Id)
             }).ToListAsync();
         return Results.Ok(rows);

@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react'
-import { ImagePlus, Video, X } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import { ImagePlus, Play, Video, X } from 'lucide-react'
+import { Lightbox } from './Lightbox'
 
 const imageTypes = ['image/jpeg', 'image/png', 'image/webp']
 const videoTypes = ['video/mp4', 'video/webm', 'video/quicktime']
@@ -17,13 +18,57 @@ function videoDuration(file: File) {
   })
 }
 
-function Thumb({ file, onRemove }: { file: File; onRemove: () => void }) {
-  const [url, setUrl] = useState('')
-  useEffect(() => { const u = URL.createObjectURL(file); setUrl(u); return () => URL.revokeObjectURL(u) }, [file])
-  return <figure className="evidence-thumb">
-    {file.type.startsWith('video/') ? <video src={url} muted preload="metadata" /> : url && <img src={url} alt={file.name} />}
-    <button type="button" aria-label={`Remove ${file.name}`} onClick={onRemove}><X size={14} /></button>
-  </figure>
+/** Object URLs for picked files, released when the files change or the picker goes away. */
+function usePreviewUrls(files: File[]) {
+  const [urls, setUrls] = useState<string[]>([])
+  useEffect(() => {
+    const made = files.map(f => URL.createObjectURL(f))
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- object URLs must be created and revoked with the files
+    setUrls(made)
+    return () => made.forEach(u => URL.revokeObjectURL(u))
+  }, [files])
+  return urls
+}
+
+function Thumbs({ files, onRemove, videoFile = null, onRemoveVideo }: { files: File[]; onRemove: (i: number) => void; videoFile?: File | null; onRemoveVideo?: () => void }) {
+  const urls = usePreviewUrls(files)
+  const videoFiles = useMemo(() => videoFile ? [videoFile] : [], [videoFile])
+  const [videoUrl] = usePreviewUrls(videoFiles)
+  const [open, setOpen] = useState<number | null>(null)
+  return <>
+    {files.map((file, i) => urls[i] && <figure className="pp-thumb" key={`${file.name}-${i}`}>
+      <button type="button" className="pp-open" onClick={() => setOpen(i)} aria-label={`Preview ${file.name}`}><img src={urls[i]} alt="" /></button>
+      <button type="button" className="pp-remove" aria-label={`Remove ${file.name}`} onClick={() => onRemove(i)}><X size={13} strokeWidth={2.6} /></button>
+    </figure>)}
+    {videoFile && videoUrl && <figure className="pp-thumb is-video">
+      <video src={videoUrl} muted playsInline preload="metadata" />
+      <span className="pp-play"><Play size={14} fill="currentColor" /></span>
+      <button type="button" className="pp-remove" aria-label={`Remove ${videoFile.name}`} onClick={onRemoveVideo}><X size={13} strokeWidth={2.6} /></button>
+    </figure>}
+    {open !== null && <Lightbox items={files.map((f, i) => ({ url: urls[i], name: f.name }))} index={open} onIndex={setOpen} onClose={() => setOpen(null)} />}
+  </>
+}
+
+const checkImages = (picked: File[], current: number, max: number) => {
+  const valid = picked.filter(f => imageTypes.includes(f.type) && f.size <= maxImageBytes)
+  let error = valid.length < picked.length ? 'Photos must be JPG, PNG or WebP and under 8 MB each.' : ''
+  const room = Math.max(0, max - current)
+  if (valid.length > room) error = `You can attach up to ${max} photo${max === 1 ? '' : 's'}.`
+  return { accepted: valid.slice(0, room), error }
+}
+
+/** Photos only, with previews. Used for replies and proof of completed work. */
+export function PhotoPicker({ photos, onChange, max = 3, label = 'Add photo' }: { photos: File[]; onChange: (files: File[]) => void; max?: number; label?: string }) {
+  const [error, setError] = useState('')
+  return <div className="pp">
+    <div className="pp-row">
+      <Thumbs files={photos} onRemove={i => onChange(photos.filter((_, j) => j !== i))} />
+      {photos.length < max && <label className="pp-add"><ImagePlus size={18} /><span>{label}</span>{max > 1 && <small>{photos.length}/{max}</small>}
+        <input type="file" accept={imageTypes.join(',')} multiple={max > 1} onChange={e => { const r = checkImages(Array.from(e.target.files ?? []), photos.length, max); setError(r.error); onChange([...photos, ...r.accepted]); e.target.value = '' }} />
+      </label>}
+    </div>
+    {error && <p className="field-error" role="alert">{error}</p>}
+  </div>
 }
 
 /** Up to maxImages photos and one short video, validated before upload. */
@@ -31,16 +76,6 @@ export function EvidencePicker({ images, video, onChange, maxImages = 3, maxVide
   images: File[]; video: File | null; onChange: (next: { images: File[]; video: File | null }) => void; maxImages?: number; maxVideoSeconds?: number
 }) {
   const [error, setError] = useState('')
-
-  const addImages = (files: FileList | null) => {
-    setError('')
-    const picked = Array.from(files ?? [])
-    const valid = picked.filter(f => imageTypes.includes(f.type) && f.size <= maxImageBytes)
-    if (valid.length < picked.length) setError('Photos must be JPG, PNG or WebP and under 8 MB each.')
-    const room = maxImages - images.length
-    if (valid.length > room) setError(`You can attach up to ${maxImages} photos.`)
-    onChange({ images: [...images, ...valid.slice(0, Math.max(0, room))], video })
-  }
 
   const addVideo = async (file: File | undefined) => {
     setError('')
@@ -54,12 +89,13 @@ export function EvidencePicker({ images, video, onChange, maxImages = 3, maxVide
     onChange({ images, video: file })
   }
 
-  return <div className="evidence-picker">
-    <div className="evidence-row">
-      {images.map((file, i) => <Thumb key={`${file.name}-${i}`} file={file} onRemove={() => onChange({ images: images.filter((_, j) => j !== i), video })} />)}
-      {video && <Thumb file={video} onRemove={() => onChange({ images, video: null })} />}
-      {images.length < maxImages && <label className="evidence-add"><ImagePlus size={20} /><span>Add photo</span><small>{images.length}/{maxImages}</small><input type="file" accept={imageTypes.join(',')} multiple onChange={e => { addImages(e.target.files); e.target.value = '' }} /></label>}
-      {!video && <label className="evidence-add"><Video size={20} /><span>Add video</span><small>Max {maxVideoSeconds}s</small><input type="file" accept={videoTypes.join(',')} onChange={e => { void addVideo(e.target.files?.[0]); e.target.value = '' }} /></label>}
+  return <div className="pp">
+    <div className="pp-row">
+      <Thumbs files={images} onRemove={i => onChange({ images: images.filter((_, j) => j !== i), video })} videoFile={video} onRemoveVideo={() => onChange({ images, video: null })} />
+      {images.length < maxImages && <label className="pp-add"><ImagePlus size={18} /><span>Add photo</span><small>{images.length}/{maxImages}</small>
+        <input type="file" accept={imageTypes.join(',')} multiple onChange={e => { const r = checkImages(Array.from(e.target.files ?? []), images.length, maxImages); setError(r.error); onChange({ images: [...images, ...r.accepted], video }); e.target.value = '' }} />
+      </label>}
+      {!video && <label className="pp-add"><Video size={18} /><span>Add video</span><small>Up to {maxVideoSeconds}s</small><input type="file" accept={videoTypes.join(',')} onChange={e => { void addVideo(e.target.files?.[0]); e.target.value = '' }} /></label>}
     </div>
     {error && <p className="field-error" role="alert">{error}</p>}
   </div>

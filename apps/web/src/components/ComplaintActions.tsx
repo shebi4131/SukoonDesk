@@ -3,6 +3,7 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { Ban, CheckCircle2, CircleCheckBig, Clock3, Play, RotateCcw, ThumbsDown, X } from 'lucide-react'
 import { api, ApiError } from '../lib/api'
 import type { ComplaintCategory, ComplaintDetail } from '../lib/types'
+import { PhotoPicker } from './EvidencePicker'
 
 const declineReasons = [
   ['PolicyViolation', 'Breaks the complaint rules'], ['AbusiveLanguage', 'Abusive or offensive language'], ['Duplicate', 'Duplicate of another complaint'],
@@ -67,7 +68,7 @@ export function ComplaintActions({ complaint, onChanged }: { complaint: Complain
     </form>}
     {panel === 'complete' && <form className="action-panel" onSubmit={e => { e.preventDefault(); if (note.trim().length < 10 && !photos.length) { setError('Write a note of at least 10 characters or attach a photo of the finished work.'); return } complete.mutate() }}>
       <label>What was done<textarea rows={3} value={note} onChange={e => setNote(e.target.value)} placeholder="Replaced the damaged pipe and tested the water pressure." /></label>
-      <label>Proof photos <small>Up to 3</small><input type="file" accept="image/jpeg,image/png,image/webp" multiple onChange={e => setPhotos(Array.from(e.target.files ?? []).slice(0, 3))} /></label>
+      <div className="action-field"><span>Proof photos <small>Up to 3</small></span><PhotoPicker photos={photos} onChange={setPhotos} max={3} /></div>
       <p className="muted-note">The resident is asked to confirm. If they don’t respond, the complaint closes automatically after 24 hours.</p>
       <div className="action-panel-buttons"><button type="button" className="button button-ghost" onClick={() => setPanel(null)}><X size={15} /> Cancel</button><button className="button button-primary" disabled={busy}>{busy ? 'Saving…' : 'Mark completed'}</button></div>
     </form>}
