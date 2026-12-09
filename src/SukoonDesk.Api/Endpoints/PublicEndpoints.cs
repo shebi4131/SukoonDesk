@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using SukoonDesk.Api.Complaints;
 using SukoonDesk.Api.Domain;
 using SukoonDesk.Api.Infrastructure;
 
@@ -26,6 +27,8 @@ public static class PublicEndpoints
         group.MapPost("/sign-out", SignOut);
         group.MapGet("/me", MeAsync);
         group.MapGet("/complaints", ListAsync);
+        group.MapGet("/notifications", ListNotificationsAsync);
+        group.MapPost("/notifications/read-all", ReadAllNotificationsAsync);
         group.MapPost("/complaints", CreateComplaintAsync);
         group.MapGet("/complaints/{number}", GetComplaintAsync);
         group.MapPost("/complaints/{number}/comments", AddCommentAsync);
@@ -197,41 +200,41 @@ public static class PublicEndpoints
         return Results.Ok(items);
     }
 
-    private static async Task<IResult> CreateComplaintAsync(PublicComplaintRequest request, HttpContext http, AppDbContext db, IDataProtectionProvider protection, NotificationDispatcher notifications, CancellationToken cancellationToken)
+    private static async Task<IResult> CreateComplaintAsync(PublicComplaintRequest request, HttpContext http, AppDbContext db, IDataProtectionProvider protection, ComplaintModeration moderation, CancellationToken cancellationToken)
     {
         var member = await CurrentMemberAsync(http, db, protection);
         if (member is null) return Results.Unauthorized();
-        var now = DateTimeOffset.UtcNow;
-        if (await TenantAccess.MonthlyComplaintCountAsync(db, member.TenantId, now, cancellationToken) >= member.Tenant.MonthlyComplaintLimit)
+        if (SuspendedMessage(member) is { } suspended) return Results.Json(new { message = suspended }, statusCode: StatusCodes.Status403Forbidden);
+        if (await TenantAccess.MonthlyComplaintCountAsync(db, member.TenantId, DateTimeOffset.UtcNow, cancellationToken) >= member.Tenant.MonthlyComplaintLimit)
             return Results.Problem("This society has reached its monthly complaint allowance.", statusCode: StatusCodes.Status403Forbidden);
-        var category = await db.ComplaintCategories.SingleOrDefaultAsync(x => x.Id == request.CategoryId && x.TenantId == member.TenantId && x.IsActive);
-        if (category is null) return Results.ValidationProblem(new Dictionary<string, string[]> { ["categoryId"] = ["Select a valid category."] });
-        if (string.IsNullOrWhiteSpace(request.Title) || string.IsNullOrWhiteSpace(request.Description))
-            return Results.ValidationProblem(new Dictionary<string, string[]> { ["complaint"] = ["Title and description are required."] });
-
-        var number = await UniqueNumberAsync(db, member.TenantId);
-        var location = string.IsNullOrWhiteSpace(request.Location) ? Address(member) : request.Location.Trim();
-        var rule = await db.AssignmentRules.Where(x => x.TenantId == member.TenantId && x.IsActive &&
-                (x.CategoryId == null || x.CategoryId == category.Id) && (x.LocationContains == "" || location.Contains(x.LocationContains)))
-            .OrderBy(x => x.Order).FirstOrDefaultAsync();
-        var complaint = new Complaint
-        {
-            TenantId = member.TenantId, Number = number, Title = request.Title.Trim(), Description = request.Description.Trim(),
-            Location = location, CategoryId = category.Id, Priority = request.Priority ?? category.DefaultPriority,
-            CreatedByMembershipId = member.MembershipId, AssignedToMembershipId = rule?.SupervisorMembershipId,
-            Status = rule is null ? ComplaintStatus.Submitted : ComplaintStatus.Assigned, DueAt = now.AddHours(category.DefaultSlaHours)
-        };
-        db.Complaints.Add(complaint);
-        db.ComplaintStatusEvents.Add(new ComplaintStatusEvent
-        {
-            TenantId = member.TenantId, Complaint = complaint, ToStatus = complaint.Status,
-            ChangedByMembershipId = member.MembershipId, Note = rule is null ? "Complaint submitted through the public desk" : $"Automatically assigned by rule: {rule.Name}"
-        });
-        if (rule is not null)
-            await notifications.NotifyAsync(member.TenantId, rule.SupervisorMembershipId, "New public complaint assigned", $"{number}: {complaint.Title}", "assignment", $"/app/complaints/{complaint.Id}", true, true, cancellationToken);
-        await db.SaveChangesAsync();
-        return Results.Created($"/api/public/complaints/{number}", new { complaint.Number, complaint.Id, message = "Complaint registered successfully. Save this number to track progress." });
+        var result = await moderation.SubmitAsync(member, request, cancellationToken);
+        if (result.Error is not null) return Results.BadRequest(new { message = result.Error });
+        var complaint = result.Complaint!;
+        return Results.Created($"/api/public/complaints/{complaint.Number}", new { complaint.Number, complaint.Id, message = "Complaint submitted. It will be reviewed by the society administration before it is assigned." });
     }
+
+    private static async Task<IResult> ListNotificationsAsync(HttpContext http, AppDbContext db, IDataProtectionProvider protection)
+    {
+        var member = await CurrentMemberAsync(http, db, protection);
+        if (member is null) return Results.Unauthorized();
+        var rows = await db.Notifications.AsNoTracking().Where(x => x.TenantId == member.TenantId && x.MembershipId == member.MembershipId).ToListAsync();
+        var items = rows.OrderByDescending(x => x.CreatedAt).Take(30).Select(x => new { x.Id, x.Title, x.Message, x.Type, x.Link, x.IsRead, x.CreatedAt }).ToList();
+        return Results.Ok(new { unreadCount = rows.Count(x => !x.IsRead), items });
+    }
+
+    private static async Task<IResult> ReadAllNotificationsAsync(HttpContext http, AppDbContext db, IDataProtectionProvider protection)
+    {
+        var member = await CurrentMemberAsync(http, db, protection);
+        if (member is null) return Results.Unauthorized();
+        await db.Notifications.Where(x => x.TenantId == member.TenantId && x.MembershipId == member.MembershipId && !x.IsRead)
+            .ExecuteUpdateAsync(x => x.SetProperty(n => n.IsRead, true));
+        return Results.NoContent();
+    }
+
+    internal static string? SuspendedMessage(PublicMember member) =>
+        member.Membership.Status == MembershipStatus.Suspended
+            ? $"Your account is suspended until {ComplaintNotifier.Local(member.Membership.SuspendedUntil ?? DateTimeOffset.UtcNow)}. {member.Membership.SuspensionReason}".Trim()
+            : null;
 
     private static async Task<IResult> GetComplaintAsync(string number, HttpContext http, AppDbContext db, IDataProtectionProvider protection)
     {
@@ -257,17 +260,18 @@ public static class PublicEndpoints
         });
     }
 
-    private static async Task<IResult> AddCommentAsync(string number, PublicCommentRequest request, HttpContext http, AppDbContext db, IDataProtectionProvider protection)
+    private static async Task<IResult> AddCommentAsync(string number, PublicCommentRequest request, HttpContext http, AppDbContext db, IDataProtectionProvider protection, ComplaintNotifier notifier, CancellationToken cancellationToken)
     {
         var member = await CurrentMemberAsync(http, db, protection);
         if (member is null) return Results.Unauthorized();
+        if (SuspendedMessage(member) is { } suspended) return Results.Json(new { message = suspended }, statusCode: StatusCodes.Status403Forbidden);
         var complaint = await db.Complaints.SingleOrDefaultAsync(x => x.TenantId == member.TenantId && x.Number == number && x.CreatedByMembershipId == member.MembershipId);
         if (complaint is null) return Results.NotFound();
         if (string.IsNullOrWhiteSpace(request.Body)) return Results.BadRequest(new { message = "Reply cannot be empty." });
         var comment = new ComplaintComment { TenantId = member.TenantId, ComplaintId = complaint.Id, AuthorMembershipId = member.MembershipId, Body = request.Body.Trim() };
         db.ComplaintComments.Add(comment);
         complaint.UpdatedAt = DateTimeOffset.UtcNow;
-        if (complaint.AssignedToMembershipId.HasValue) ComplaintEndpoints.AddNotification(db, member.TenantId, complaint.AssignedToMembershipId.Value, "Member replied", $"{number}: {complaint.Title}", "info", $"/app/complaints/{complaint.Id}");
+        if (!ComplaintRules.ModerationStatuses.Contains(complaint.Status)) await notifier.ResidentReplyAsync(complaint, cancellationToken);
         await db.SaveChangesAsync();
         return Results.Created($"/api/public/complaints/{number}/comments/{comment.Id}", new { comment.Id });
     }
@@ -343,14 +347,6 @@ public static class PublicEndpoints
         http.Response.Cookies.Append(CookieName, value, new CookieOptions { HttpOnly = true, SameSite = SameSiteMode.Lax, Secure = http.Request.IsHttps, Expires = DateTimeOffset.UtcNow.AddDays(30), IsEssential = true });
     }
 
-    private static async Task<string> UniqueNumberAsync(AppDbContext db, Guid tenantId)
-    {
-        string number;
-        do number = $"CMP-{DateTimeOffset.UtcNow.Year}-{Random.Shared.Next(100000, 999999)}";
-        while (await db.Complaints.AnyAsync(x => x.TenantId == tenantId && x.Number == number));
-        return number;
-    }
-
     private static object MemberPayload(PublicMember member, Tenant tenant) => new
     {
         member.Id, member.FullName, member.Phone, member.WhatsAppNumber, member.Email, member.PlotNo, member.StreetNo, member.Block,
@@ -369,10 +365,9 @@ public static class PublicEndpoints
     }
     private static string Digits(string? value) => Regex.Replace(value ?? string.Empty, "[^0-9]", string.Empty);
     private static string Address(string plotNo, string streetNo, string? block, string project) => $"Plot {plotNo}, Street {streetNo}{(string.IsNullOrWhiteSpace(block) ? "" : $", Block {block.Trim()}")}, {project}";
-    private static string Address(PublicMember x) => $"Plot {x.PlotNo}, Street {x.StreetNo}{(string.IsNullOrWhiteSpace(x.Block) ? "" : $", Block {x.Block}")}{(x.Project is null ? "" : $", {x.Project.Name}")}";
 }
 
 public sealed record PublicRegistrationRequest(string? SocietySlug, string? FullName, string? Cnic, string? Phone, string? WhatsAppNumber, string? Email, string? Password, string? PlotNo, string? StreetNo, string? Block, Guid? ProjectId, bool NotifyByEmail = true, bool NotifyByWhatsApp = false);
 public sealed record PublicSignInRequest(string? Identifier, string? Cnic, string Password);
-public sealed record PublicComplaintRequest(string Title, string Description, string? Location, Guid CategoryId, ComplaintPriority? Priority);
+public sealed record PublicComplaintRequest(string Title, string Description, string? Location, Guid CategoryId, ComplaintPriority? Priority, bool PolicyAccepted = false);
 public sealed record PublicCommentRequest(string Body);

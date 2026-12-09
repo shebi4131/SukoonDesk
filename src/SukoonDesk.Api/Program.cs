@@ -93,6 +93,8 @@ builder.Services.AddHttpClient<IEmailSender, EmailSender>(client => client.Timeo
 builder.Services.Configure<WhatsAppOptions>(builder.Configuration.GetSection("WhatsApp"));
 builder.Services.AddHttpClient<IWhatsAppSender, WhatsAppSender>(client => client.Timeout = TimeSpan.FromSeconds(20));
 builder.Services.AddScoped<NotificationDispatcher>();
+builder.Services.AddScoped<SukoonDesk.Api.Complaints.ComplaintNotifier>();
+builder.Services.AddScoped<SukoonDesk.Api.Complaints.ComplaintModeration>();
 builder.Services.Configure<StorageOptions>(builder.Configuration.GetSection("Storage"));
 if ((builder.Configuration["Storage:Provider"] ?? "Local").Equals("S3", StringComparison.OrdinalIgnoreCase))
     builder.Services.AddSingleton<IFileStorage, S3FileStorage>();

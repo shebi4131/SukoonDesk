@@ -23,6 +23,8 @@ public static class ComplaintEndpoints
         group.MapPost("/{id:guid}/attachments", UploadAttachmentAsync).DisableAntiforgery();
         group.MapPost("/{id:guid}/comments/{commentId:guid}/attachments", UploadCommentAttachmentAsync).DisableAntiforgery();
         group.MapPost("/{id:guid}/status", ChangeStatusAsync);
+        group.MapPost("/{id:guid}/approve", ApproveAsync).RequireAuthorization(PermissionPolicyProvider.For(Permissions.ComplaintsApprove));
+        group.MapPost("/{id:guid}/decline", DeclineAsync).RequireAuthorization(PermissionPolicyProvider.For(Permissions.ComplaintsApprove));
         group.MapPost("/{id:guid}/assign", AssignAsync).RequireAuthorization(PermissionPolicyProvider.For(Permissions.ComplaintsAssign));
         group.MapPost("/{id:guid}/feedback", SubmitFeedbackAsync);
         return app;
@@ -94,54 +96,37 @@ public static class ComplaintEndpoints
         return Results.Ok(complaint);
     }
 
-    private static async Task<IResult> CreateAsync(CreateComplaintRequest request, ClaimsPrincipal principal, AppDbContext db, NotificationDispatcher notifications, CancellationToken cancellationToken)
+    private static async Task<IResult> CreateAsync(CreateComplaintRequest request, ClaimsPrincipal principal, AppDbContext db, ComplaintModeration moderation, CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(request.Title) || string.IsNullOrWhiteSpace(request.Description))
-            return Results.ValidationProblem(new Dictionary<string, string[]> { ["complaint"] = ["Title and description are required."] });
         var (tenantId, membershipId) = Context(principal);
-        var tenant = await db.Tenants.SingleAsync(x => x.Id == tenantId);
-        var now = DateTimeOffset.UtcNow;
-        if (await TenantAccess.MonthlyComplaintCountAsync(db, tenantId, now, cancellationToken) >= tenant.MonthlyComplaintLimit)
+        var tenant = await db.Tenants.SingleAsync(x => x.Id == tenantId, cancellationToken);
+        if (await TenantAccess.MonthlyComplaintCountAsync(db, tenantId, DateTimeOffset.UtcNow, cancellationToken) >= tenant.MonthlyComplaintLimit)
             return Results.Problem("The monthly complaint allowance has been reached.", statusCode: StatusCodes.Status403Forbidden);
-        var category = await db.ComplaintCategories.SingleOrDefaultAsync(x => x.Id == request.CategoryId && x.TenantId == tenantId && x.IsActive);
-        if (category is null) return Results.ValidationProblem(new Dictionary<string, string[]> { ["categoryId"] = ["Select a valid category."] });
-
-        var createdDates = await db.Complaints.Where(x => x.TenantId == tenantId).Select(x => x.CreatedAt).ToListAsync();
-        var sequence = createdDates.Count(x => x.Year == now.Year) + 1;
-        var rule = await db.AssignmentRules.Include(x => x.SupervisorMembership)
-            .Where(x => x.TenantId == tenantId && x.IsActive &&
-                (x.CategoryId == null || x.CategoryId == category.Id) &&
-                (x.LocationContains == "" || request.Location.Contains(x.LocationContains)))
-            .OrderBy(x => x.Order).FirstOrDefaultAsync();
-        var assignedId = rule?.SupervisorMembershipId;
-        var complaint = new Complaint
-        {
-            TenantId = tenantId,
-            Number = $"CMP-{now.Year}-{sequence:0000}",
-            Title = request.Title.Trim(),
-            Description = request.Description.Trim(),
-            Location = request.Location.Trim(),
-            CategoryId = category.Id,
-            Priority = request.Priority ?? category.DefaultPriority,
-            Status = assignedId.HasValue ? ComplaintStatus.Assigned : ComplaintStatus.Submitted,
-            CreatedByMembershipId = membershipId,
-            AssignedToMembershipId = assignedId,
-            DueAt = now.AddHours(category.DefaultSlaHours)
-        };
-        db.Complaints.Add(complaint);
-        db.ComplaintStatusEvents.Add(new ComplaintStatusEvent
-        {
-            TenantId = tenantId, Complaint = complaint, ToStatus = complaint.Status,
-            ChangedByMembershipId = membershipId, Note = assignedId.HasValue ? $"Automatically assigned by rule: {rule!.Name}" : "Complaint submitted"
-        });
-        AddNotification(db, tenantId, membershipId, "Complaint received", $"{complaint.Number} has been submitted.", "success", $"/app/complaints/{complaint.Id}");
-        if (assignedId.HasValue)
-            await notifications.NotifyAsync(tenantId, assignedId.Value, "New complaint assigned", $"{complaint.Number}: {complaint.Title}", "assignment", $"/app/complaints/{complaint.Id}", true, true, cancellationToken);
-        await db.SaveChangesAsync();
-        return Results.Created($"/api/complaints/{complaint.Id}", new { complaint.Id, complaint.Number });
+        var result = await moderation.CreateByStaffAsync(tenantId, membershipId, request, cancellationToken);
+        if (result.Error is not null) return Results.ValidationProblem(new Dictionary<string, string[]> { ["complaint"] = [result.Error] });
+        return Results.Created($"/api/complaints/{result.Complaint!.Id}", new { result.Complaint.Id, result.Complaint.Number });
     }
 
-    private static async Task<IResult> AddCommentAsync(Guid id, CommentRequest request, ClaimsPrincipal principal, AppDbContext db)
+    private static async Task<IResult> ApproveAsync(Guid id, ApproveRequest request, ClaimsPrincipal principal, AppDbContext db, ComplaintModeration moderation, CancellationToken cancellationToken)
+    {
+        var (tenantId, membershipId) = Context(principal);
+        var complaint = await VisibleComplaintAsync(db, tenantId, membershipId, id);
+        if (complaint is null) return Results.NotFound();
+        var error = await moderation.ApproveAsync(complaint, membershipId, request.CategoryId, request.Priority, cancellationToken);
+        return error is null ? Results.NoContent() : Results.BadRequest(new { message = error });
+    }
+
+    private static async Task<IResult> DeclineAsync(Guid id, DeclineRequest request, ClaimsPrincipal principal, AppDbContext db, ComplaintModeration moderation, CancellationToken cancellationToken)
+    {
+        var (tenantId, membershipId) = Context(principal);
+        var complaint = await VisibleComplaintAsync(db, tenantId, membershipId, id);
+        if (complaint is null) return Results.NotFound();
+        if (complaint.CreatedByMembershipId == membershipId) return Results.BadRequest(new { message = "You cannot moderate your own complaint." });
+        var error = await moderation.DeclineAsync(complaint, membershipId, request.Reason, request.Note, request.Suspend, cancellationToken);
+        return error is null ? Results.NoContent() : Results.BadRequest(new { message = error });
+    }
+
+    private static async Task<IResult> AddCommentAsync(Guid id, CommentRequest request, ClaimsPrincipal principal, AppDbContext db, ComplaintNotifier notifier, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(request.Body)) return Results.BadRequest(new { message = "Comment cannot be empty." });
         var (tenantId, membershipId) = Context(principal);
@@ -152,9 +137,11 @@ public static class ComplaintEndpoints
         var staff = complaint.CreatedByMembershipId != membershipId && (viewer.CanViewAll || viewer.CanApprove || complaint.AssignedToMembershipId == membershipId);
         var comment = new ComplaintComment { TenantId = tenantId, ComplaintId = id, AuthorMembershipId = membershipId, Body = request.Body.Trim(), IsInternal = staff && request.IsInternal };
         db.ComplaintComments.Add(comment);
-        var recipient = membershipId == complaint.CreatedByMembershipId ? complaint.AssignedToMembershipId : complaint.CreatedByMembershipId;
-        if (recipient.HasValue && !(staff && request.IsInternal))
-            AddNotification(db, tenantId, recipient.Value, "New complaint reply", $"A reply was added to {complaint.Number}.", "comment", $"/app/complaints/{id}");
+        if (!comment.IsInternal && !ComplaintRules.ModerationStatuses.Contains(complaint.Status))
+        {
+            if (membershipId == complaint.CreatedByMembershipId) await notifier.ResidentReplyAsync(complaint, cancellationToken);
+            else await notifier.StaffReplyAsync(complaint, cancellationToken);
+        }
         complaint.UpdatedAt = DateTimeOffset.UtcNow;
         await db.SaveChangesAsync();
         return Results.Created($"/api/complaints/{id}/comments/{comment.Id}", new { comment.Id });
@@ -235,7 +222,7 @@ public static class ComplaintEndpoints
         return await PublicEndpoints.SaveAttachmentAsync(file, complaint, comment.Id, membershipId, db, storage, cancellationToken);
     }
 
-    private static async Task<IResult> ChangeStatusAsync(Guid id, StatusRequest request, ClaimsPrincipal principal, AppDbContext db, NotificationDispatcher notifications, CancellationToken cancellationToken)
+    private static async Task<IResult> ChangeStatusAsync(Guid id, StatusRequest request, ClaimsPrincipal principal, AppDbContext db, ComplaintNotifier notifier, CancellationToken cancellationToken)
     {
         var (tenantId, membershipId) = Context(principal);
         var complaint = await db.Complaints.SingleOrDefaultAsync(x => x.Id == id && x.TenantId == tenantId);
@@ -253,7 +240,7 @@ public static class ComplaintEndpoints
         if (request.Status == ComplaintStatus.Reopened) { complaint.ResolvedAt = null; complaint.ClosedAt = null; }
         db.ComplaintStatusEvents.Add(new ComplaintStatusEvent { TenantId = tenantId, ComplaintId = id, FromStatus = previous, ToStatus = request.Status, ChangedByMembershipId = membershipId, Note = request.Note?.Trim() ?? string.Empty });
         if (complaint.CreatedByMembershipId != membershipId)
-            await notifications.NotifyAsync(tenantId, complaint.CreatedByMembershipId, "Complaint status updated", $"{complaint.Number} is now {Humanize(request.Status)}.", "status", $"/app/complaints/{id}", true, true, cancellationToken);
+            await notifier.StatusChangedAsync(complaint, cancellationToken);
         await db.SaveChangesAsync();
         return Results.NoContent();
     }
@@ -313,11 +300,12 @@ public static class ComplaintEndpoints
     internal static void AddNotification(AppDbContext db, Guid tenantId, Guid membershipId, string title, string message, string type, string link) =>
         db.Notifications.Add(new Notification { TenantId = tenantId, MembershipId = membershipId, Title = title, Message = message, Type = type, Link = link });
 
-    private static string Humanize(ComplaintStatus status) => System.Text.RegularExpressions.Regex.Replace(status.ToString(), "([a-z])([A-Z])", "$1 $2");
     private static object AttachmentPayload(ComplaintAttachment x) => new { x.Id, x.FileName, x.ContentType, x.Size, url = $"/api/files/{x.Id}" };
 }
 
-public sealed record CreateComplaintRequest(string Title, string Description, string Location, Guid CategoryId, ComplaintPriority? Priority);
+public sealed record CreateComplaintRequest(string Title, string Description, string? Location, Guid CategoryId, ComplaintPriority? Priority, Guid BlockId);
+public sealed record ApproveRequest(Guid? CategoryId, ComplaintPriority? Priority);
+public sealed record DeclineRequest(DeclineReason Reason, string? Note, bool Suspend);
 public sealed record UpdateComplaintRequest(string Title, string Description, string Location, Guid CategoryId, ComplaintPriority Priority);
 public sealed record CommentRequest(string Body, bool IsInternal = false);
 public sealed record StatusRequest(ComplaintStatus Status, string? Note);
