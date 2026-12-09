@@ -147,6 +147,7 @@ await using (var scope = app.Services.CreateAsyncScope())
     }
     await SeedData.EnsureSeededAsync(db);
     await SeedData.EnsureTenantOperationalRolesAsync(db);
+    await SeedData.EnsureTenantComplaintSettingsAsync(db);
     await PlatformAdminSeeder.EnsureSeededAsync(scope.ServiceProvider, builder.Configuration, app.Environment);
 }
 

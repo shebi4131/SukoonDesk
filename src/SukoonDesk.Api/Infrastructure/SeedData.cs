@@ -19,6 +19,7 @@ public static class SeedData
         (Permissions.ComplaintsViewOwn, "View own complaints", "Complaints", "View complaints created by the member."),
         (Permissions.ComplaintsViewAll, "View all complaints", "Complaints", "View all complaints in the society."),
         (Permissions.ComplaintsAssign, "Assign complaints", "Complaints", "Assign and reassign complaints."),
+        (Permissions.ComplaintsApprove, "Approve complaints", "Complaints", "Review new complaints, approve or decline them, and suspend violators."),
         (Permissions.ComplaintsUpdateStatus, "Update complaint status", "Complaints", "Move complaints through the workflow."),
         (Permissions.ComplaintsEdit, "Edit complaints", "Complaints", "Edit complaint details."),
         (Permissions.ComplaintsDelete, "Delete complaints", "Complaints", "Delete complaints and their attachments."),
@@ -38,6 +39,35 @@ public static class SeedData
             Group = x.Group,
             Description = x.Description
         }));
+        await db.SaveChangesAsync();
+    }
+
+    public static readonly string[] DefaultComplaintPolicy =
+    [
+        "Complaints must relate to services, maintenance or facilities of the society.",
+        "Be respectful. Abusive, threatening, obscene or hateful language, images, audio or video are not allowed.",
+        "Do not name, shame or share personal information or images of other residents or staff.",
+        "Submit one issue per complaint, and do not submit duplicates of an open complaint.",
+        "Give accurate details; false or misleading complaints are not allowed.",
+        "Evidence: up to 3 photos, one voice note up to 1 minute, and one video up to 30 seconds.",
+        "Every complaint is reviewed by the society administration before it is assigned.",
+        "Complaints that break these rules will be declined, and the account may be suspended for 7 days.",
+        "After work is marked Completed, confirm within 24 hours or the complaint closes automatically."
+    ];
+
+    public static AppSetting[] CreateComplaintSettings(Guid tenantId) =>
+    [
+        new() { TenantId = tenantId, Key = "complaints.policy", Value = string.Join('\n', DefaultComplaintPolicy), IsPublic = true, Description = "Complaint policy rules, one per line" },
+        new() { TenantId = tenantId, Key = "complaints.autoCloseHours", Value = "24", Description = "Hours after completion before a complaint closes automatically" }
+    ];
+
+    public static async Task EnsureTenantComplaintSettingsAsync(AppDbContext db)
+    {
+        var tenants = await db.Tenants.Select(x => x.Id).ToListAsync();
+        var existing = await db.AppSettings.Where(x => x.TenantId != null && (x.Key == "complaints.policy" || x.Key == "complaints.autoCloseHours"))
+            .Select(x => new { x.TenantId, x.Key }).ToListAsync();
+        foreach (var tenantId in tenants)
+            db.AppSettings.AddRange(CreateComplaintSettings(tenantId).Where(s => !existing.Any(e => e.TenantId == tenantId && e.Key == s.Key)));
         await db.SaveChangesAsync();
     }
 

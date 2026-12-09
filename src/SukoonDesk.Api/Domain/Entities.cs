@@ -47,6 +47,22 @@ public sealed class TenantProject
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
 }
 
+public sealed class Block
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid TenantId { get; set; }
+    public Tenant Tenant { get; set; } = null!;
+    public Guid ProjectId { get; set; }
+    public TenantProject Project { get; set; } = null!;
+    public required string Name { get; set; }
+    public string Code { get; set; } = string.Empty;
+    public Guid? SupervisorMembershipId { get; set; }
+    public TenantMembership? SupervisorMembership { get; set; }
+    public bool IsActive { get; set; } = true;
+    public int SortOrder { get; set; }
+    public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
+}
+
 public sealed class TenantMembership
 {
     public Guid Id { get; set; } = Guid.NewGuid();
@@ -56,6 +72,8 @@ public sealed class TenantMembership
     public ApplicationUser User { get; set; } = null!;
     public MembershipStatus Status { get; set; } = MembershipStatus.Active;
     public string UnitLabel { get; set; } = string.Empty;
+    public DateTimeOffset? SuspendedUntil { get; set; }
+    public string SuspensionReason { get; set; } = string.Empty;
     public DateTimeOffset JoinedAt { get; set; } = DateTimeOffset.UtcNow;
 }
 
@@ -77,6 +95,8 @@ public sealed class PublicMember
     public SocietyPhase Phase { get; set; }
     public Guid? ProjectId { get; set; }
     public TenantProject? Project { get; set; }
+    public Guid? BlockId { get; set; }
+    public Block? BlockRef { get; set; }
     public bool NotifyByEmail { get; set; } = true;
     public bool NotifyByWhatsApp { get; set; }
     public bool IsActive { get; set; } = true;
@@ -137,7 +157,7 @@ public sealed class AppSetting
 }
 
 public enum ComplaintPriority { Low, Normal, High, Urgent }
-public enum ComplaintStatus { Submitted, Acknowledged, Assigned, InProgress, WaitingOnResident, Resolved, Closed, Reopened, Rejected, Cancelled }
+public enum ComplaintStatus { Submitted = 0, Acknowledged = 1, Assigned = 2, InProgress = 3, WaitingOnResident = 4, Resolved = 5, Closed = 6, Reopened = 7, Rejected = 8, Cancelled = 9, Approved = 10 }
 
 public sealed class ComplaintCategory
 {
@@ -170,6 +190,12 @@ public sealed class Complaint
     public TenantMembership CreatedByMembership { get; set; } = null!;
     public Guid? AssignedToMembershipId { get; set; }
     public TenantMembership? AssignedToMembership { get; set; }
+    public Guid? BlockId { get; set; }
+    public Block? Block { get; set; }
+    public DateTimeOffset? ApprovedAt { get; set; }
+    public Guid? ApprovedByMembershipId { get; set; }
+    public string DeclineReason { get; set; } = string.Empty;
+    public DateTimeOffset? PolicyAcceptedAt { get; set; }
     public DateTimeOffset DueAt { get; set; }
     public DateTimeOffset? ResolvedAt { get; set; }
     public DateTimeOffset? ClosedAt { get; set; }

@@ -13,3 +13,5 @@
 .env
 .env.*
 !.env.example
+.superpowers/
+*.backup-*.db

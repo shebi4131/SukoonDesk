@@ -19,6 +19,7 @@ public static class Permissions
     public const string ComplaintsViewOwn = "complaints.view_own";
     public const string ComplaintsViewAll = "complaints.view_all";
     public const string ComplaintsAssign = "complaints.assign";
+    public const string ComplaintsApprove = "complaints.approve";
     public const string ComplaintsUpdateStatus = "complaints.update_status";
     public const string ComplaintsEdit = "complaints.edit";
     public const string ComplaintsDelete = "complaints.delete";

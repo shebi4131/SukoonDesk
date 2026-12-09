@@ -81,6 +81,7 @@ public static partial class AuthEndpoints
             new AppSetting { TenantId = tenant.Id, Key = "society.name", Value = tenant.Name, IsPublic = true, Description = "Public society name" },
             new AppSetting { TenantId = tenant.Id, Key = "complaints.defaultSlaHours", Value = "48", Description = "Default complaint resolution SLA" },
             new AppSetting { TenantId = tenant.Id, Key = "registration.residentApproval", Value = "true", Description = "Require approval for resident registration" });
+        db.AppSettings.AddRange(SeedData.CreateComplaintSettings(tenant.Id));
         await db.SaveChangesAsync();
         await transaction.CommitAsync();
 
