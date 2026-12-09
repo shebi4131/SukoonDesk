@@ -68,6 +68,8 @@ export type Dashboard = {
     backlog: Array<{ name: string; value: number }>
   }
   recent: Array<{ id: string; number: string; title: string; status: string; priority: string; dueAt: string; createdAt: string; category: string; assignee: string | null; resident: string; residentWhatsApp: string | null; source: string }>
+  supervisors?: SupervisorReportRow[]
+  awaitingApproval?: number
 }
 
 export type ComplaintCategory = {
@@ -220,4 +222,10 @@ export type ReportOverview = {
   backlog: Array<{ name: string; value: number }>
   trend: Array<{ label: string; created: number; resolved: number }>
   recent: Array<{ number: string; title: string; category: string; status: string; priority: string; resident: string; assignee: string; createdAt: string; dueAt: string }>
+}
+
+export type SupervisorReportRow = {
+  membershipId: string; name: string; blocks: string[]; assigned: number; open: number; inProgress: number; completed: number; closed: number
+  reopened: number; overdue: number; avgHoursToStart: number | null; avgHoursToComplete: number | null; avgHoursToClose: number | null
+  completionRate: number; avgRating: number | null
 }

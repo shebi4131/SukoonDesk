@@ -1,5 +1,7 @@
 import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import { SupervisorTable } from '../components/SupervisorTable'
+import type { SupervisorReportRow } from '../lib/types'
 import { BarChart3, CheckCircle2, Clock3, Download, Filter, Gauge, Star, TriangleAlert } from 'lucide-react'
 import { api } from '../lib/api'
 import type { ReportOverview } from '../lib/types'
@@ -11,6 +13,7 @@ const monthAgo = new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10)
 export function ReportsPage() {
   const [filters, setFilters] = useState({ from: monthAgo, to: today, status: '', categoryId: '', priority: '', phase: '' })
   const queryString = useMemo(() => { const query = new URLSearchParams(); Object.entries(filters).forEach(([key, value]) => value && query.set(key, value)); return query.toString() }, [filters])
+  const supervisors = useQuery({ queryKey: ['reports', 'supervisors', filters.from, filters.to], queryFn: () => api<SupervisorReportRow[]>(`/api/reports/supervisors?from=${filters.from}&to=${filters.to}`) })
   const report = useQuery({ queryKey: ['reports', filters], queryFn: () => api<ReportOverview>(`/api/reports/overview?${queryString}`) })
   const data = report.data
   const maximum = (rows: Array<{ value: number }> | undefined) => Math.max(...(rows?.map(x => x.value) ?? [1]), 1)
@@ -29,6 +32,7 @@ export function ReportsPage() {
       <Chart title="Workload by assignee" description="Ownership across the operations team." rows={data.byAssignee} max={maximum(data.byAssignee)} />
       <section className="panel report-panel"><div className="panel-heading"><div><h2>Backlog age</h2><p>Age of concerns that remain open.</p></div></div><div className="backlog-grid">{data.backlog.map((item, index) => <article className={`age-${index}`} key={item.name}><strong>{item.value}</strong><span>{item.name}</span></article>)}</div></section>
       <Chart title="Complaints by phase" description="Registered-property hotspots." rows={data.byPhase} max={maximum(data.byPhase)} />
+      <section className="panel report-panel wide"><div className="panel-heading"><div><h2>Supervisor performance</h2><p>Complaints created in this period, by the supervisor they were assigned to. Times are measured from assignment.</p></div></div><SupervisorTable rows={supervisors.data ?? []} /></section>
       <section className="panel report-panel wide report-table"><div className="panel-heading"><div><h2>Complaint register</h2><p>The latest 20 complaints matching these filters.</p></div></div><div className="report-row report-head"><span>Concern</span><span>Resident</span><span>Assignee</span><span>Status</span><span>Created</span></div>{data.recent.map(row => <div className="report-row" key={row.number}><span><strong>{row.title}</strong><small>{row.number} · {row.category} · {row.priority}</small></span><span>{row.resident}</span><span>{row.assignee}</span><span><i className={`status-chip status-${row.status.toLowerCase()}`}>{humanize(row.status)}</i></span><time>{shortDate(row.createdAt)}</time></div>)}{!data.recent.length && <div className="empty-state compact"><BarChart3 /><h3>No matching complaints</h3><p>Adjust the filters to broaden the report.</p></div>}</section>
     </div>
   </>

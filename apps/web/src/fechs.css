@@ -218,3 +218,21 @@
 .resident-confirm-actions{display:flex;gap:10px;flex-wrap:wrap}
 .public-supervisor{display:grid;gap:4px;margin-bottom:18px;padding:14px;border-radius:12px;background:#f1f7f9}
 .public-supervisor h3{margin:0 0 4px}.public-supervisor a{color:var(--primary);font-weight:600}
+
+/* Supervisor table */
+.table-scroll{overflow-x:auto}
+.supervisor-table{width:100%;border-collapse:collapse;font-size:14px}
+.supervisor-table th{padding:10px 12px;text-align:left;font-size:12px;font-weight:600;color:var(--slate-500);border-bottom:1px solid var(--slate-200);white-space:nowrap}
+.supervisor-table td{padding:12px;border-bottom:1px solid var(--slate-100);vertical-align:middle}
+.supervisor-table td a{color:var(--slate-950);text-decoration:none}.supervisor-table td a:hover strong{color:var(--primary);text-decoration:underline}
+.supervisor-table td small{display:block;color:var(--slate-500);font-size:12px}
+.supervisor-table .num{text-align:right;font-variant-numeric:tabular-nums}
+.supervisor-table .is-overdue{color:#b91c1c;font-weight:700}
+.rate{display:inline-flex;align-items:center;gap:8px}
+.rate-bar{width:64px;height:6px;border-radius:4px;background:#e2ecef;overflow:hidden}.rate-bar i{display:block;height:100%;background:var(--primary)}
+.rate b{font-variant-numeric:tabular-nums}.rate small{display:inline !important}
+.supervisor-table.compact td{padding:10px 8px}
+.approval-banner{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:0 0 16px;padding:14px 18px;border-radius:14px;background:#fff7ed;border:1px solid #fed7aa;color:#9a3412;text-decoration:none}
+.approval-banner span{font-weight:700;white-space:nowrap}
+.approval-banner:hover{background:#ffedd5}
+.dashboard-supervisors{margin-bottom:16px}
