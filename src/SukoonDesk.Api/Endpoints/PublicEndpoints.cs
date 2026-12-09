@@ -307,6 +307,7 @@ public static class PublicEndpoints
     {
         var member = await CurrentMemberAsync(http, db, protection);
         if (member is null) return Results.Unauthorized();
+        if (SuspendedMessage(member) is { } suspended) return Results.Json(new { message = suspended }, statusCode: StatusCodes.Status403Forbidden);
         var complaint = await db.Complaints.SingleOrDefaultAsync(x => x.TenantId == member.TenantId && x.Number == number && x.CreatedByMembershipId == member.MembershipId);
         return complaint is null ? Results.NotFound() : await SaveAttachmentAsync(file, complaint, null, member.MembershipId, db, storage, cancellationToken);
     }
@@ -315,6 +316,7 @@ public static class PublicEndpoints
     {
         var member = await CurrentMemberAsync(http, db, protection);
         if (member is null) return Results.Unauthorized();
+        if (SuspendedMessage(member) is { } suspended) return Results.Json(new { message = suspended }, statusCode: StatusCodes.Status403Forbidden);
         var complaint = await db.Complaints.SingleOrDefaultAsync(x => x.TenantId == member.TenantId && x.Number == number && x.CreatedByMembershipId == member.MembershipId);
         var comment = complaint is null ? null : await db.ComplaintComments.SingleOrDefaultAsync(x => x.Id == commentId && x.ComplaintId == complaint.Id && x.AuthorMembershipId == member.MembershipId);
         return complaint is null || comment is null ? Results.NotFound() : await SaveAttachmentAsync(file, complaint, comment.Id, member.MembershipId, db, storage, cancellationToken);
@@ -328,14 +330,18 @@ public static class PublicEndpoints
 
     private static async Task<IResult> DownloadAttachmentAsync(Guid id, HttpContext http, ClaimsPrincipal principal, AppDbContext db, IDataProtectionProvider protection, IFileStorage storage, CancellationToken cancellationToken)
     {
-        var attachment = await db.ComplaintAttachments.Include(x => x.Complaint).SingleOrDefaultAsync(x => x.Id == id);
+        var attachment = await db.ComplaintAttachments.AsNoTracking().Include(x => x.Complaint).Include(x => x.Comment).SingleOrDefaultAsync(x => x.Id == id, cancellationToken);
         if (attachment is null) return Results.NotFound();
-        var internalTenant = principal.FindFirstValue("tenant_id");
-        var internalAllowed = Guid.TryParse(internalTenant, out var tenantId) && tenantId == attachment.TenantId;
-        var publicMember = internalAllowed ? null : await CurrentMemberAsync(http, db, protection);
-        if (!internalAllowed && (publicMember is null || publicMember.TenantId != attachment.TenantId || publicMember.MembershipId != attachment.Complaint.CreatedByMembershipId)) return Results.Unauthorized();
+        var allowed = false;
+        if (Guid.TryParse(principal.FindFirstValue("tenant_id"), out var tenantId) && Guid.TryParse(principal.FindFirstValue("membership_id"), out var membershipId))
+            allowed = AttachmentAccess.CanStaffDownload(attachment, tenantId, await ComplaintViewerFactory.ForStaffAsync(db, membershipId, cancellationToken));
+        if (!allowed && await CurrentMemberAsync(http, db, protection) is { } member)
+            allowed = AttachmentAccess.CanResidentDownload(attachment, member.TenantId, member.MembershipId);
+        if (!allowed) return Results.NotFound();
         var stored = await storage.ReadAsync(StorageKeys.Complaint(attachment.TenantId, attachment.ComplaintId, attachment.StoredName), cancellationToken);
-        return stored is null ? Results.NotFound() : Results.File(stored.Content, attachment.ContentType, attachment.FileName);
+        if (stored is null) return Results.NotFound();
+        http.Response.Headers.CacheControl = "private, max-age=300";
+        return Results.File(stored.Content, attachment.ContentType, enableRangeProcessing: true);
     }
 
     private static async Task<PublicMember?> CurrentMemberAsync(HttpContext http, AppDbContext db, IDataProtectionProvider protection)
