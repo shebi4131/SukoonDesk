@@ -5,15 +5,20 @@ namespace SukoonDesk.Api.Infrastructure;
 public sealed record DataResetResult(int TenantsDeleted, int UsersDeleted);
 
 /// <summary>
-/// Wipes every society and user except platform administrators and the tenants they belong to.
+/// Wipes every society and user except platform administrators and their administration tenant
+/// (a tenant whose members are all platform admins).
 /// Keeps the permission catalogue, global settings and Data Protection keys.
 /// </summary>
 public static class DataReset
 {
     public static async Task<DataResetResult> RunAsync(AppDbContext db, IFileStorage storage, ILogger logger, CancellationToken ct)
     {
-        var keptTenants = await db.TenantMemberships.Where(x => x.User.IsPlatformAdmin).Select(x => x.TenantId).Distinct().ToListAsync(ct);
-        var doomed = await db.Tenants.Where(x => !keptTenants.Contains(x.Id)).Select(x => x.Id).ToListAsync(ct);
+        // Keep only platform-administration tenants: ones whose every member is a platform admin.
+        // A society that merely includes a platform admin as staff is still wiped.
+        var doomed = await db.Tenants
+            .Where(t => !db.TenantMemberships.Any(m => m.TenantId == t.Id)
+                || db.TenantMemberships.Any(m => m.TenantId == t.Id && !m.User.IsPlatformAdmin))
+            .Select(x => x.Id).ToListAsync(ct);
 
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await db.Notifications.Where(x => doomed.Contains(x.TenantId)).ExecuteDeleteAsync(ct);

@@ -41,4 +41,28 @@ public class DataResetTests
         Assert.True(await db.AppSettings.AnyAsync(x => x.Key == "global.test"));
         Assert.Empty(storage.Files);
     }
+
+    [Fact]
+    public async Task Platform_admin_membership_in_a_society_does_not_keep_it()
+    {
+        using var t = await TestDb.CreateAsync();
+        var db = t.Db;
+        var adminTenant = new Tenant { Name = "SukoonDesk Admin", Slug = "sukoondesk-admin" };
+        db.Tenants.Add(adminTenant);
+        var platformUser = new ApplicationUser { UserName = "root@test.local", Email = "root@test.local", DisplayName = "Root", IsPlatformAdmin = true };
+        db.Users.Add(platformUser);
+        db.TenantMemberships.Add(new TenantMembership { TenantId = adminTenant.Id, UserId = platformUser.Id });
+        // The same platform admin was also added to the society as staff.
+        db.TenantMemberships.Add(new TenantMembership { TenantId = t.Seed.TenantId, UserId = platformUser.Id });
+        await db.SaveChangesAsync();
+
+        var result = await DataReset.RunAsync(db, new MemoryStorage(), NullLogger.Instance, default);
+
+        db = t.Reopen();
+        Assert.Equal(1, result.TenantsDeleted);
+        Assert.False(await db.Tenants.AnyAsync(x => x.Id == t.Seed.TenantId));
+        Assert.True(await db.Tenants.AnyAsync(x => x.Id == adminTenant.Id));
+        Assert.Equal(["root@test.local"], await db.Users.Select(x => x.Email!).ToListAsync());
+        Assert.Equal(1, await db.TenantMemberships.CountAsync());
+    }
 }
