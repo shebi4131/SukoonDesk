@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using Microsoft.EntityFrameworkCore;
+using SukoonDesk.Api.Complaints;
 using SukoonDesk.Api.Domain;
 using SukoonDesk.Api.Infrastructure;
 using SukoonDesk.Api.Security;
@@ -54,26 +55,28 @@ public static class InsightEndpoints
     private static async Task<IResult> ReportsAsync(ClaimsPrincipal principal, AppDbContext db,
         string? from, string? to, string? status, Guid? categoryId, string? priority, string? phase)
     {
-        var (tenantId, _) = ComplaintEndpoints.Context(principal);
-        return Results.Ok(await BuildReportAsync(tenantId, db, from, to, status, categoryId, priority, phase));
+        var (tenantId, membershipId) = ComplaintEndpoints.Context(principal);
+        var viewer = await ComplaintViewerFactory.ForStaffAsync(db, membershipId);
+        return Results.Ok(await BuildReportAsync(tenantId, viewer, db, from, to, status, categoryId, priority, phase));
     }
 
     private static async Task<IResult> ExportPdfAsync(ClaimsPrincipal principal, AppDbContext db,
         string? from, string? to, string? status, Guid? categoryId, string? priority, string? phase)
     {
-        var (tenantId, _) = ComplaintEndpoints.Context(principal);
-        var report = await BuildReportAsync(tenantId, db, from, to, status, categoryId, priority, phase);
+        var (tenantId, membershipId) = ComplaintEndpoints.Context(principal);
+        var viewer = await ComplaintViewerFactory.ForStaffAsync(db, membershipId);
+        var report = await BuildReportAsync(tenantId, viewer, db, from, to, status, categoryId, priority, phase);
         return Results.File(ReportPdfBuilder.Build(report), "application/pdf", $"SukoonDesk-report-{DateTime.UtcNow:yyyyMMdd}.pdf");
     }
 
-    private static async Task<ReportData> BuildReportAsync(Guid tenantId, AppDbContext db,
+    private static async Task<ReportData> BuildReportAsync(Guid tenantId, ComplaintViewer viewer, AppDbContext db,
         string? from, string? to, string? status, Guid? categoryId, string? priority, string? phase)
     {
         var now = DateTimeOffset.UtcNow;
         var start = DateOnly.TryParse(from, out var fromDate) ? new DateTimeOffset(fromDate.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc)) : now.AddDays(-30);
         var end = DateOnly.TryParse(to, out var toDate) ? new DateTimeOffset(toDate.AddDays(1).ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc)) : now.AddDays(1);
         var tenant = await db.Tenants.AsNoTracking().SingleAsync(x => x.Id == tenantId);
-        var rows = await db.Complaints.AsNoTracking().Where(x => x.TenantId == tenantId)
+        var rows = await ComplaintRules.VisibleTo(db.Complaints.AsNoTracking().Where(x => x.TenantId == tenantId), viewer)
             .Include(x => x.Category).Include(x => x.CreatedByMembership).ThenInclude(x => x.User)
             .Include(x => x.AssignedToMembership).ThenInclude(x => x!.User).ToListAsync();
         var publicMembers = await db.PublicMembers.AsNoTracking().Where(x => x.TenantId == tenantId).ToListAsync();
@@ -94,7 +97,7 @@ public static class InsightEndpoints
         var filteredIds = filtered.Select(x => x.Id).ToList();
         var feedback = await db.ComplaintFeedback.Where(x => filteredIds.Contains(x.ComplaintId)).Select(x => x.Rating).ToListAsync();
         var resolved = filtered.Where(x => x.ResolvedAt.HasValue).ToList();
-        ComplaintStatus[] openStatuses = [ComplaintStatus.Submitted, ComplaintStatus.Acknowledged, ComplaintStatus.Assigned, ComplaintStatus.InProgress, ComplaintStatus.WaitingOnResident, ComplaintStatus.Reopened];
+        ComplaintStatus[] openStatuses = [ComplaintStatus.Approved, ComplaintStatus.Acknowledged, ComplaintStatus.Assigned, ComplaintStatus.InProgress, ComplaintStatus.WaitingOnResident, ComplaintStatus.Reopened];
         var byStatus = filtered.GroupBy(x => x.Status).Select(x => new ReportSlice(x.Key.ToString(), x.Count())).OrderByDescending(x => x.Value).ToList();
         var byCategory = filtered.GroupBy(x => new { x.CategoryId, x.Category.Name }).Select(x => new ReportSlice(x.Key.Name, x.Count(), x.Key.CategoryId)).OrderByDescending(x => x.Value).ToList();
         var byPriority = filtered.GroupBy(x => x.Priority).Select(x => new ReportSlice(x.Key.ToString(), x.Count())).OrderByDescending(x => x.Value).ToList();

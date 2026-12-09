@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using Microsoft.EntityFrameworkCore;
+using SukoonDesk.Api.Complaints;
 using SukoonDesk.Api.Domain;
 using SukoonDesk.Api.Infrastructure;
 using SukoonDesk.Api.Security;
@@ -8,18 +9,6 @@ namespace SukoonDesk.Api.Endpoints;
 
 public static class ComplaintEndpoints
 {
-    private static readonly Dictionary<ComplaintStatus, ComplaintStatus[]> AllowedTransitions = new()
-    {
-        [ComplaintStatus.Submitted] = [ComplaintStatus.Acknowledged, ComplaintStatus.Assigned, ComplaintStatus.InProgress, ComplaintStatus.Rejected, ComplaintStatus.Cancelled],
-        [ComplaintStatus.Acknowledged] = [ComplaintStatus.Assigned, ComplaintStatus.InProgress, ComplaintStatus.Rejected],
-        [ComplaintStatus.Assigned] = [ComplaintStatus.InProgress, ComplaintStatus.WaitingOnResident, ComplaintStatus.Resolved],
-        [ComplaintStatus.InProgress] = [ComplaintStatus.WaitingOnResident, ComplaintStatus.Resolved],
-        [ComplaintStatus.WaitingOnResident] = [ComplaintStatus.InProgress, ComplaintStatus.Resolved],
-        [ComplaintStatus.Resolved] = [ComplaintStatus.Closed, ComplaintStatus.Reopened],
-        [ComplaintStatus.Reopened] = [ComplaintStatus.Assigned, ComplaintStatus.InProgress, ComplaintStatus.Resolved],
-        [ComplaintStatus.Closed] = [ComplaintStatus.Reopened]
-    };
-
     public static IEndpointRouteBuilder MapComplaintEndpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/api/complaints").RequireAuthorization().WithTags("Complaints");
@@ -44,9 +33,8 @@ public static class ComplaintEndpoints
         int page = 1, int pageSize = 20)
     {
         var (tenantId, membershipId) = Context(principal);
-        var canViewAll = await HasPermissionAsync(db, membershipId, Permissions.ComplaintsViewAll);
-        var query = db.Complaints.AsNoTracking().Where(x => x.TenantId == tenantId);
-        if (!canViewAll) query = query.Where(x => x.CreatedByMembershipId == membershipId);
+        var viewer = await ComplaintViewerFactory.ForStaffAsync(db, membershipId);
+        var query = ComplaintRules.VisibleTo(db.Complaints.AsNoTracking().Where(x => x.TenantId == tenantId), viewer);
         if (Enum.TryParse<ComplaintStatus>(status, true, out var parsedStatus)) query = query.Where(x => x.Status == parsedStatus);
         if (categoryId.HasValue) query = query.Where(x => x.CategoryId == categoryId);
         if (!string.IsNullOrWhiteSpace(search))
@@ -71,7 +59,7 @@ public static class ComplaintEndpoints
                 resident = x.CreatedByMembership.User.DisplayName,
                 residentWhatsApp = whatsAppByMembership.GetValueOrDefault(x.CreatedByMembershipId),
                 assignedTo = x.AssignedToMembership == null ? null : x.AssignedToMembership.User.DisplayName,
-                isOverdue = x.DueAt < DateTimeOffset.UtcNow && x.Status != ComplaintStatus.Resolved && x.Status != ComplaintStatus.Closed
+                isOverdue = ComplaintRules.IsOverdue(x, DateTimeOffset.UtcNow)
             }).ToList();
         return Results.Ok(new { items, total, page, pageSize });
     }
@@ -88,8 +76,7 @@ public static class ComplaintEndpoints
             .Include(x => x.StatusHistory).ThenInclude(x => x.ChangedByMembership).ThenInclude(x => x.User)
             .Include(x => x.Feedback).SingleOrDefaultAsync();
         if (row is null) return Results.NotFound();
-        var canViewAll = await HasPermissionAsync(db, membershipId, Permissions.ComplaintsViewAll);
-        if (!canViewAll && row.CreatedByMembershipId != membershipId) return Results.Forbid();
+        if (!ComplaintRules.IsVisible(row, await ComplaintViewerFactory.ForStaffAsync(db, membershipId))) return Results.NotFound();
         var residentContact = await db.PublicMembers.AsNoTracking().Where(x => x.MembershipId == row.CreatedByMembershipId)
             .Select(x => new { x.Phone, x.WhatsAppNumber }).FirstOrDefaultAsync();
         var complaint = new
@@ -160,8 +147,9 @@ public static class ComplaintEndpoints
         var (tenantId, membershipId) = Context(principal);
         var complaint = await db.Complaints.SingleOrDefaultAsync(x => x.Id == id && x.TenantId == tenantId);
         if (complaint is null) return Results.NotFound();
-        var staff = await HasPermissionAsync(db, membershipId, Permissions.ComplaintsViewAll);
-        if (!staff && complaint.CreatedByMembershipId != membershipId) return Results.Forbid();
+        var viewer = await ComplaintViewerFactory.ForStaffAsync(db, membershipId);
+        if (!ComplaintRules.IsVisible(complaint, viewer)) return Results.NotFound();
+        var staff = complaint.CreatedByMembershipId != membershipId && (viewer.CanViewAll || viewer.CanApprove || complaint.AssignedToMembershipId == membershipId);
         var comment = new ComplaintComment { TenantId = tenantId, ComplaintId = id, AuthorMembershipId = membershipId, Body = request.Body.Trim(), IsInternal = staff && request.IsInternal };
         db.ComplaintComments.Add(comment);
         var recipient = membershipId == complaint.CreatedByMembershipId ? complaint.AssignedToMembershipId : complaint.CreatedByMembershipId;
@@ -174,8 +162,8 @@ public static class ComplaintEndpoints
 
     private static async Task<IResult> UpdateAsync(Guid id, UpdateComplaintRequest request, ClaimsPrincipal principal, AppDbContext db)
     {
-        var (tenantId, _) = Context(principal);
-        var complaint = await db.Complaints.SingleOrDefaultAsync(x => x.Id == id && x.TenantId == tenantId);
+        var (tenantId, membershipId) = Context(principal);
+        var complaint = await VisibleComplaintAsync(db, tenantId, membershipId, id);
         var category = await db.ComplaintCategories.SingleOrDefaultAsync(x => x.Id == request.CategoryId && x.TenantId == tenantId && x.IsActive);
         if (complaint is null || category is null) return Results.NotFound();
         if (string.IsNullOrWhiteSpace(request.Title) || string.IsNullOrWhiteSpace(request.Description)) return Results.BadRequest(new { message = "Title and description are required." });
@@ -191,8 +179,8 @@ public static class ComplaintEndpoints
 
     private static async Task<IResult> DeleteAsync(Guid id, ClaimsPrincipal principal, AppDbContext db, IFileStorage storage, CancellationToken cancellationToken)
     {
-        var (tenantId, _) = Context(principal);
-        var complaint = await db.Complaints.SingleOrDefaultAsync(x => x.Id == id && x.TenantId == tenantId);
+        var (tenantId, membershipId) = Context(principal);
+        var complaint = await VisibleComplaintAsync(db, tenantId, membershipId, id);
         if (complaint is null) return Results.NotFound();
         db.Complaints.Remove(complaint);
         await db.SaveChangesAsync();
@@ -202,7 +190,8 @@ public static class ComplaintEndpoints
 
     private static async Task<IResult> UpdateCommentAsync(Guid id, Guid commentId, CommentRequest request, ClaimsPrincipal principal, AppDbContext db)
     {
-        var (tenantId, _) = Context(principal);
+        var (tenantId, membershipId) = Context(principal);
+        if (await VisibleComplaintAsync(db, tenantId, membershipId, id) is null) return Results.NotFound();
         var comment = await db.ComplaintComments.SingleOrDefaultAsync(x => x.Id == commentId && x.ComplaintId == id && x.TenantId == tenantId);
         if (comment is null) return Results.NotFound();
         if (string.IsNullOrWhiteSpace(request.Body)) return Results.BadRequest(new { message = "Comment cannot be empty." });
@@ -214,7 +203,8 @@ public static class ComplaintEndpoints
 
     private static async Task<IResult> DeleteCommentAsync(Guid id, Guid commentId, ClaimsPrincipal principal, AppDbContext db, IFileStorage storage, CancellationToken cancellationToken)
     {
-        var (tenantId, _) = Context(principal);
+        var (tenantId, membershipId) = Context(principal);
+        if (await VisibleComplaintAsync(db, tenantId, membershipId, id) is null) return Results.NotFound();
         var comment = await db.ComplaintComments.Include(x => x.Attachments).SingleOrDefaultAsync(x => x.Id == commentId && x.ComplaintId == id && x.TenantId == tenantId);
         if (comment is null) return Results.NotFound();
         foreach (var attachment in comment.Attachments)
@@ -231,8 +221,7 @@ public static class ComplaintEndpoints
         var (tenantId, membershipId) = Context(principal);
         var complaint = await db.Complaints.SingleOrDefaultAsync(x => x.Id == id && x.TenantId == tenantId);
         if (complaint is null) return Results.NotFound();
-        var canViewAll = await HasPermissionAsync(db, membershipId, Permissions.ComplaintsViewAll);
-        if (!canViewAll && complaint.CreatedByMembershipId != membershipId) return Results.Forbid();
+        if (!ComplaintRules.IsVisible(complaint, await ComplaintViewerFactory.ForStaffAsync(db, membershipId))) return Results.NotFound();
         return await PublicEndpoints.SaveAttachmentAsync(file, complaint, null, membershipId, db, storage, cancellationToken);
     }
 
@@ -242,8 +231,7 @@ public static class ComplaintEndpoints
         var complaint = await db.Complaints.SingleOrDefaultAsync(x => x.Id == id && x.TenantId == tenantId);
         var comment = complaint is null ? null : await db.ComplaintComments.SingleOrDefaultAsync(x => x.Id == commentId && x.ComplaintId == id);
         if (complaint is null || comment is null) return Results.NotFound();
-        var canViewAll = await HasPermissionAsync(db, membershipId, Permissions.ComplaintsViewAll);
-        if (!canViewAll && complaint.CreatedByMembershipId != membershipId) return Results.Forbid();
+        if (!ComplaintRules.IsVisible(complaint, await ComplaintViewerFactory.ForStaffAsync(db, membershipId))) return Results.NotFound();
         return await PublicEndpoints.SaveAttachmentAsync(file, complaint, comment.Id, membershipId, db, storage, cancellationToken);
     }
 
@@ -252,13 +240,10 @@ public static class ComplaintEndpoints
         var (tenantId, membershipId) = Context(principal);
         var complaint = await db.Complaints.SingleOrDefaultAsync(x => x.Id == id && x.TenantId == tenantId);
         if (complaint is null) return Results.NotFound();
-        var staff = await HasPermissionAsync(db, membershipId, Permissions.ComplaintsUpdateStatus);
-        var residentAction = complaint.CreatedByMembershipId == membershipId &&
-            ((complaint.Status == ComplaintStatus.Resolved && request.Status is ComplaintStatus.Closed or ComplaintStatus.Reopened) ||
-             (complaint.Status == ComplaintStatus.Closed && request.Status == ComplaintStatus.Reopened));
-        if (!staff && !residentAction) return Results.Forbid();
-        if (!AllowedTransitions.TryGetValue(complaint.Status, out var allowed) || !allowed.Contains(request.Status))
-            return Results.BadRequest(new { message = $"Cannot move from {complaint.Status} to {request.Status}." });
+        var viewer = await ComplaintViewerFactory.ForStaffAsync(db, membershipId);
+        if (!ComplaintRules.IsVisible(complaint, viewer)) return Results.NotFound();
+        if (!ComplaintRules.CanTransition(complaint, request.Status, viewer))
+            return Results.BadRequest(new { message = $"Cannot move from {ComplaintRules.Label(complaint.Status)} to {ComplaintRules.Label(request.Status)}." });
 
         var previous = complaint.Status;
         complaint.Status = request.Status;
@@ -280,10 +265,13 @@ public static class ComplaintEndpoints
         var assignee = await db.TenantMemberships.Include(x => x.User).SingleOrDefaultAsync(x => x.Id == request.MembershipId && x.TenantId == tenantId && x.Status == MembershipStatus.Active &&
             db.MembershipRoles.Any(role => role.MembershipId == x.Id && role.Role.IsActive && role.Role.CanReceiveAssignments));
         if (complaint is null || assignee is null) return Results.NotFound();
+        if (!ComplaintRules.IsVisible(complaint, await ComplaintViewerFactory.ForStaffAsync(db, membershipId))) return Results.NotFound();
+        if (ComplaintRules.ModerationStatuses.Contains(complaint.Status) || complaint.Status is ComplaintStatus.Closed or ComplaintStatus.Cancelled)
+            return Results.BadRequest(new { message = "Only approved, open complaints can be assigned." });
         var previous = complaint.Status;
         var previousAssigneeId = complaint.AssignedToMembershipId;
         complaint.AssignedToMembershipId = assignee.Id;
-        complaint.Status = complaint.Status is ComplaintStatus.Submitted or ComplaintStatus.Acknowledged ? ComplaintStatus.Assigned : complaint.Status;
+        complaint.Status = complaint.Status is ComplaintStatus.Approved or ComplaintStatus.Acknowledged ? ComplaintStatus.Assigned : complaint.Status;
         complaint.UpdatedAt = DateTimeOffset.UtcNow;
         db.ComplaintStatusEvents.Add(new ComplaintStatusEvent { TenantId = tenantId, ComplaintId = id, FromStatus = previous, ToStatus = complaint.Status, ChangedByMembershipId = membershipId, Note = $"Assigned to {assignee.User.DisplayName}. {request.Note}".Trim() });
         if (previousAssigneeId != assignee.Id)
@@ -304,6 +292,12 @@ public static class ComplaintEndpoints
         db.ComplaintFeedback.Add(new ComplaintFeedback { TenantId = tenantId, ComplaintId = id, MembershipId = membershipId, Rating = request.Rating, Comment = request.Comment?.Trim() ?? string.Empty });
         await db.SaveChangesAsync();
         return Results.NoContent();
+    }
+
+    internal static async Task<Complaint?> VisibleComplaintAsync(AppDbContext db, Guid tenantId, Guid membershipId, Guid id)
+    {
+        var complaint = await db.Complaints.SingleOrDefaultAsync(x => x.Id == id && x.TenantId == tenantId);
+        return complaint is not null && ComplaintRules.IsVisible(complaint, await ComplaintViewerFactory.ForStaffAsync(db, membershipId)) ? complaint : null;
     }
 
     internal static async Task<bool> HasPermissionAsync(AppDbContext db, Guid membershipId, string permission) =>
