@@ -149,6 +149,20 @@ await using (var scope = app.Services.CreateAsyncScope())
     await SeedData.EnsureTenantOperationalRolesAsync(db);
     await SeedData.EnsureTenantComplaintSettingsAsync(db);
     await PlatformAdminSeeder.EnsureSeededAsync(scope.ServiceProvider, builder.Configuration, app.Environment);
+
+    if (args.Contains("reset-data"))
+    {
+        if (!args.Contains("--confirm"))
+        {
+            var tenants = await db.Tenants.CountAsync();
+            Console.WriteLine($"reset-data would delete every society except the platform administrator's ({tenants} societies in the database now), plus their users, complaints and files. Re-run with --confirm to proceed.");
+            Environment.Exit(1);
+        }
+        var result = await DataReset.RunAsync(db, scope.ServiceProvider.GetRequiredService<IFileStorage>(),
+            scope.ServiceProvider.GetRequiredService<ILoggerFactory>().CreateLogger("DataReset"), CancellationToken.None);
+        Console.WriteLine($"reset-data complete: {result.TenantsDeleted} societies and {result.UsersDeleted} users deleted.");
+        return;
+    }
 }
 
 if (app.Environment.IsDevelopment())
