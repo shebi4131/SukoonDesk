@@ -15,3 +15,6 @@
 !.env.example
 .superpowers/
 *.backup-*.db
+
+# Local development emails
+src/SukoonDesk.Api/dev-mail/
