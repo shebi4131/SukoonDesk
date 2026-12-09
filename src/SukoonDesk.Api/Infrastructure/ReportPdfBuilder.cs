@@ -30,13 +30,47 @@ public static class ReportPdfBuilder
     private const double Width = 842;
     private const double Height = 595;
 
-    public static byte[] Build(ReportData report)
+    public static byte[] Build(ReportData report, IReadOnlyList<SukoonDesk.Api.Complaints.SupervisorReportRow>? supervisors = null)
     {
         var pages = new List<string> { FirstPage(report) };
         var remaining = report.Recent.Skip(7).ToList();
         for (var index = 0; index < remaining.Count; index += 14)
             pages.Add(ContinuationPage(report, remaining.Skip(index).Take(14).ToList(), pages.Count + 1));
+        if (supervisors is { Count: > 0 })
+            for (var index = 0; index < supervisors.Count; index += 16)
+                pages.Add(SupervisorPage(report, supervisors.Skip(index).Take(16).ToList(), pages.Count + 1));
         return WriteDocument(pages);
+    }
+
+    private static string SupervisorPage(ReportData report, IReadOnlyList<SukoonDesk.Api.Complaints.SupervisorReportRow> rows, int page)
+    {
+        var canvas = new Canvas();
+        canvas.Fill(0, 0, Width, Height, "F7FAFC");
+        canvas.Fill(0, 530, Width, 65, "155E75");
+        canvas.Text(34, 562, 18, "Supervisor performance", true, "FFFFFF");
+        canvas.Text(808, 561, 10, report.Society, false, "CFFAFE", true);
+        var columns = new (string Title, double X, bool Right)[]
+        {
+            ("SUPERVISOR", 43, false), ("BLOCKS", 200, false), ("ASSIGNED", 380, true), ("OPEN", 430, true), ("COMPLETED", 495, true),
+            ("CLOSED", 545, true), ("OVERDUE", 600, true), ("AVG START", 660, true), ("AVG COMPLETE", 735, true), ("RATING", 796, true)
+        };
+        const double top = 505, rowHeight = 26;
+        canvas.Fill(34, top - 18, 774, 18, "E8F1F3");
+        foreach (var c in columns) canvas.Text(c.X, top - 12, 7, c.Title, true, "155E75", c.Right);
+        static string H(double? hours) => hours is null ? "-" : $"{hours:0.#}h";
+        for (var i = 0; i < rows.Count; i++)
+        {
+            var r = rows[i];
+            var y = top - 18 - (i + 1) * rowHeight;
+            if (i % 2 == 0) canvas.Fill(34, y, 774, rowHeight, "FFFFFF");
+            string[] values = [Trim(r.Name, 26), Trim(string.Join(", ", r.Blocks), 32), r.Assigned.ToString(CultureInfo.InvariantCulture), r.Open.ToString(CultureInfo.InvariantCulture),
+                $"{r.Completed} ({r.CompletionRate:P0})", r.Closed.ToString(CultureInfo.InvariantCulture), r.Overdue.ToString(CultureInfo.InvariantCulture),
+                H(r.AvgHoursToStart), H(r.AvgHoursToComplete), r.AvgRating is null ? "-" : $"{r.AvgRating:0.#}/5"];
+            for (var c = 0; c < columns.Length; c++)
+                canvas.Text(columns[c].X, y + 15, 7, values[c], c == 0, c == 6 && r.Overdue > 0 ? "DC2626" : "334155", columns[c].Right);
+        }
+        Footer(canvas, page);
+        return canvas.ToString();
     }
 
     private static string FirstPage(ReportData report)

@@ -32,7 +32,7 @@ public static class ComplaintEndpoints
     }
 
     private static async Task<IResult> ListAsync(
-        ClaimsPrincipal principal, AppDbContext db, string? status, Guid? categoryId, string? search,
+        ClaimsPrincipal principal, AppDbContext db, string? status, Guid? categoryId, string? search, Guid? assigneeId, Guid? blockId,
         int page = 1, int pageSize = 20)
     {
         var (tenantId, membershipId) = Context(principal);
@@ -40,6 +40,8 @@ public static class ComplaintEndpoints
         var query = ComplaintRules.VisibleTo(db.Complaints.AsNoTracking().Where(x => x.TenantId == tenantId), viewer);
         if (Enum.TryParse<ComplaintStatus>(status, true, out var parsedStatus)) query = query.Where(x => x.Status == parsedStatus);
         if (categoryId.HasValue) query = query.Where(x => x.CategoryId == categoryId);
+        if (assigneeId.HasValue) query = query.Where(x => x.AssignedToMembershipId == assigneeId);
+        if (blockId.HasValue) query = query.Where(x => x.BlockId == blockId);
         if (!string.IsNullOrWhiteSpace(search))
         {
             var term = search.Trim();
@@ -49,7 +51,7 @@ public static class ComplaintEndpoints
         page = Math.Max(page, 1);
         pageSize = Math.Clamp(pageSize, 1, 100);
         var total = await query.CountAsync();
-        var rows = await query.Include(x => x.Category).Include(x => x.CreatedByMembership).ThenInclude(x => x.User)
+        var rows = await query.Include(x => x.Category).Include(x => x.Block).Include(x => x.CreatedByMembership).ThenInclude(x => x.User)
             .Include(x => x.AssignedToMembership).ThenInclude(x => x!.User).ToListAsync();
         var residentIds = rows.Select(x => x.CreatedByMembershipId).Distinct().ToArray();
         var whatsAppByMembership = await db.PublicMembers.AsNoTracking().Where(x => residentIds.Contains(x.MembershipId))
@@ -62,6 +64,7 @@ public static class ComplaintEndpoints
                 resident = x.CreatedByMembership.User.DisplayName,
                 residentWhatsApp = whatsAppByMembership.GetValueOrDefault(x.CreatedByMembershipId),
                 assignedTo = x.AssignedToMembership == null ? null : x.AssignedToMembership.User.DisplayName,
+                block = x.Block == null ? null : x.Block.Name,
                 isOverdue = ComplaintRules.IsOverdue(x, DateTimeOffset.UtcNow)
             }).ToList();
         return Results.Ok(new { items, total, page, pageSize });

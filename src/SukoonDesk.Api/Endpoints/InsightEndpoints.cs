@@ -15,6 +15,8 @@ public static class InsightEndpoints
         notifications.MapGet("/", ListNotificationsAsync);
         notifications.MapPost("/{id:guid}/read", ReadNotificationAsync);
         notifications.MapPost("/read-all", ReadAllNotificationsAsync);
+        app.MapGet("/api/reports/supervisors", SupervisorsAsync)
+            .RequireAuthorization(PermissionPolicyProvider.For(Permissions.ReportsView)).WithTags("Reports");
         app.MapGet("/api/reports/overview", ReportsAsync)
             .RequireAuthorization(PermissionPolicyProvider.For(Permissions.ReportsView)).WithTags("Reports");
         app.MapGet("/api/reports/export.pdf", ExportPdfAsync)
@@ -66,7 +68,24 @@ public static class InsightEndpoints
         var (tenantId, membershipId) = ComplaintEndpoints.Context(principal);
         var viewer = await ComplaintViewerFactory.ForStaffAsync(db, membershipId);
         var report = await BuildReportAsync(tenantId, viewer, db, from, to, status, categoryId, priority, phase);
-        return Results.File(ReportPdfBuilder.Build(report), "application/pdf", $"SukoonDesk-report-{DateTime.UtcNow:yyyyMMdd}.pdf");
+        var (fromDate, toDate) = Range(from, to);
+        var supervisors = await SupervisorReport.BuildAsync(db, tenantId, fromDate, toDate, DateTimeOffset.UtcNow, CancellationToken.None);
+        return Results.File(ReportPdfBuilder.Build(report, supervisors), "application/pdf", $"SukoonDesk-report-{DateTime.UtcNow:yyyyMMdd}.pdf");
+    }
+
+    private static (DateTimeOffset From, DateTimeOffset To) Range(string? from, string? to)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var start = DateOnly.TryParse(from, out var fromDate) ? new DateTimeOffset(fromDate.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc)) : now.AddDays(-30);
+        var end = DateOnly.TryParse(to, out var toDate) ? new DateTimeOffset(toDate.AddDays(1).ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc)) : now.AddDays(1);
+        return (start, end);
+    }
+
+    private static async Task<IResult> SupervisorsAsync(ClaimsPrincipal principal, AppDbContext db, string? from, string? to, CancellationToken cancellationToken)
+    {
+        var (tenantId, _) = ComplaintEndpoints.Context(principal);
+        var (start, end) = Range(from, to);
+        return Results.Ok(await SupervisorReport.BuildAsync(db, tenantId, start, end, DateTimeOffset.UtcNow, cancellationToken));
     }
 
     private static async Task<ReportData> BuildReportAsync(Guid tenantId, ComplaintViewer viewer, AppDbContext db,

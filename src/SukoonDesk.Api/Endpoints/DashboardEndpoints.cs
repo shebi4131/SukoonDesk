@@ -90,9 +90,15 @@ public static class DashboardEndpoints
         var categories = await db.ComplaintCategories.AsNoTracking().Where(x => x.TenantId == tenantId && x.IsActive)
             .OrderBy(x => x.Name).Select(x => new { x.Id, x.Name }).ToListAsync();
 
+        var supervisors = viewer.CanApprove
+            ? (await SupervisorReport.BuildAsync(db, tenantId, new DateTimeOffset(start), new DateTimeOffset(end), now, CancellationToken.None)).OrderByDescending(x => x.Assigned).Take(5).ToList()
+            : [];
+        var awaitingApproval = viewer.CanApprove ? allRows.Count(x => x.Status == ComplaintStatus.Submitted) : 0;
         return Results.Ok(new
         {
             society = tenant.Name,
+            supervisors,
+            awaitingApproval,
             greeting = $"Welcome back, {principal.FindFirstValue("display_name")}",
             period = new { from = start.ToString("yyyy-MM-dd"), to = end.AddDays(-1).ToString("yyyy-MM-dd") },
             filters = new { categories, statuses = Enum.GetNames<ComplaintStatus>(), priorities = Enum.GetNames<ComplaintPriority>(), phases = projects.Select(x => x.Name) },
