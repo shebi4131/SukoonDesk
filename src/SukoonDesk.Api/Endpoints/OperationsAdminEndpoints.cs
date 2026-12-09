@@ -18,12 +18,6 @@ public static class OperationsAdminEndpoints
         categories.MapPut("/{id:guid}", UpdateCategoryAsync).RequireAuthorization(PermissionPolicyProvider.For(Permissions.SettingsManage));
         categories.MapDelete("/{id:guid}", DeleteCategoryAsync).RequireAuthorization(PermissionPolicyProvider.For(Permissions.SettingsManage));
 
-        var rules = app.MapGroup("/api/assignment-rules").RequireAuthorization(PermissionPolicyProvider.For(Permissions.SettingsManage)).WithTags("Assignment rules");
-        rules.MapGet("/", ListRulesAsync);
-        rules.MapPost("/", CreateRuleAsync);
-        rules.MapPut("/{id:guid}", UpdateRuleAsync);
-        rules.MapDelete("/{id:guid}", DeleteRuleAsync);
-
         var members = app.MapGroup("/api/members").RequireAuthorization().WithTags("Members");
         members.MapGet("/", ListMembersAsync).RequireAuthorization(PermissionPolicyProvider.For(Permissions.UsersView));
         members.MapGet("/eligible-assignees", EligibleAssigneesAsync).RequireAuthorization(PermissionPolicyProvider.For(Permissions.ComplaintsAssign));
@@ -77,43 +71,6 @@ public static class OperationsAdminEndpoints
         if (category is null) return Results.NotFound();
         if (await db.Complaints.AnyAsync(x => x.CategoryId == id)) return Results.BadRequest(new { message = "Deactivate categories that already have complaints." });
         db.ComplaintCategories.Remove(category); await db.SaveChangesAsync(); return Results.NoContent();
-    }
-
-    private static async Task<IResult> ListRulesAsync(ClaimsPrincipal principal, AppDbContext db)
-    {
-        var (tenantId, _) = ComplaintEndpoints.Context(principal);
-        return Results.Ok(await db.AssignmentRules.Where(x => x.TenantId == tenantId).OrderBy(x => x.Order).Select(x => new
-        {
-            x.Id, x.Name, x.CategoryId, category = x.Category == null ? null : x.Category.Name,
-            x.LocationContains, x.SupervisorMembershipId, supervisor = x.SupervisorMembership.User.DisplayName, x.Order, x.IsActive
-        }).ToListAsync());
-    }
-
-    private static async Task<IResult> CreateRuleAsync(RuleRequest request, ClaimsPrincipal principal, AppDbContext db)
-    {
-        var (tenantId, _) = ComplaintEndpoints.Context(principal);
-        if (!await IsEligibleAssigneeAsync(db, tenantId, request.SupervisorMembershipId))
-            return Results.BadRequest(new { message = "Choose an active member whose role is enabled for complaint assignments." });
-        var rule = new AssignmentRule { TenantId = tenantId, Name = request.Name.Trim(), CategoryId = request.CategoryId, LocationContains = request.LocationContains.Trim(), SupervisorMembershipId = request.SupervisorMembershipId, Order = request.Order, IsActive = request.IsActive };
-        db.AssignmentRules.Add(rule); await db.SaveChangesAsync(); return Results.Created($"/api/assignment-rules/{rule.Id}", new { rule.Id });
-    }
-
-    private static async Task<IResult> UpdateRuleAsync(Guid id, RuleRequest request, ClaimsPrincipal principal, AppDbContext db)
-    {
-        var (tenantId, _) = ComplaintEndpoints.Context(principal);
-        var rule = await db.AssignmentRules.SingleOrDefaultAsync(x => x.Id == id && x.TenantId == tenantId);
-        if (rule is null) return Results.NotFound();
-        if (!await IsEligibleAssigneeAsync(db, tenantId, request.SupervisorMembershipId))
-            return Results.BadRequest(new { message = "Choose an active member whose role is enabled for complaint assignments." });
-        rule.Name = request.Name.Trim(); rule.CategoryId = request.CategoryId; rule.LocationContains = request.LocationContains.Trim(); rule.SupervisorMembershipId = request.SupervisorMembershipId; rule.Order = request.Order; rule.IsActive = request.IsActive;
-        await db.SaveChangesAsync(); return Results.NoContent();
-    }
-
-    private static async Task<IResult> DeleteRuleAsync(Guid id, ClaimsPrincipal principal, AppDbContext db)
-    {
-        var (tenantId, _) = ComplaintEndpoints.Context(principal);
-        var rule = await db.AssignmentRules.SingleOrDefaultAsync(x => x.Id == id && x.TenantId == tenantId);
-        if (rule is null) return Results.NotFound(); db.AssignmentRules.Remove(rule); await db.SaveChangesAsync(); return Results.NoContent();
     }
 
     private static async Task<IResult> ListMembersAsync(ClaimsPrincipal principal, AppDbContext db, string? status)

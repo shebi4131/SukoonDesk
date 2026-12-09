@@ -227,6 +227,8 @@ app.MapDashboardEndpoints();
 app.MapComplaintEndpoints();
 app.MapOperationsAdminEndpoints();
 app.MapProjectEndpoints();
+app.MapBlockEndpoints();
+app.MapPublicConfig();
 app.MapInsightEndpoints();
 app.MapPublicEndpoints();
 

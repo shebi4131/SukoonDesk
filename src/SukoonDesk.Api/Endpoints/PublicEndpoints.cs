@@ -25,6 +25,7 @@ public static class PublicEndpoints
         group.MapPost("/societies/{slug}/sign-in", SignInAsync);
         group.MapPost("/sign-out", SignOut);
         group.MapGet("/me", MeAsync);
+        group.MapPut("/me/block", SetBlockAsync);
         group.MapGet("/complaints", ListAsync);
         group.MapGet("/notifications", ListNotificationsAsync);
         group.MapPost("/notifications/read-all", ReadAllNotificationsAsync);
@@ -67,7 +68,11 @@ public static class PublicEndpoints
         var categories = await db.ComplaintCategories.AsNoTracking().Where(x => x.TenantId == tenant.Id && x.IsActive)
             .OrderBy(x => x.Name).Select(x => new { x.Id, x.Name, x.Description, x.Color, x.DefaultSlaHours }).ToListAsync();
         var projects = await db.TenantProjects.AsNoTracking().Where(x => x.TenantId == tenant.Id && x.IsActive)
-            .OrderBy(x => x.SortOrder).ThenBy(x => x.Name).Select(x => new { x.Id, x.Name, x.Code, x.Description }).ToListAsync();
+            .OrderBy(x => x.SortOrder).ThenBy(x => x.Name).Select(x => new
+            {
+                x.Id, x.Name, x.Code, x.Description,
+                blocks = db.Blocks.Where(b => b.ProjectId == x.Id && b.IsActive).OrderBy(b => b.SortOrder).ThenBy(b => b.Name).Select(b => new { b.Id, b.Name, b.Code }).ToList()
+            }).ToListAsync();
         return Results.Ok(new { tenant.Id, tenant.Name, tenant.Slug, categories, projects });
     }
 
@@ -106,6 +111,8 @@ public static class PublicEndpoints
             ? await db.TenantProjects.SingleOrDefaultAsync(x => x.Id == request.ProjectId && x.TenantId == tenant.Id && x.IsActive)
             : null;
         if (project is null) errors["projectId"] = ["Select a valid project or phase."];
+        var block = await BlockService.FindForRegistrationAsync(db, tenant.Id, project?.Id, request.BlockId);
+        if (block is null) errors["blockId"] = ["Select your block."];
         if (!request.NotifyByEmail && !request.NotifyByWhatsApp) errors["notifications"] = ["Select at least one update channel."];
         if (string.IsNullOrWhiteSpace(request.Password)) errors["password"] = ["Password is required."];
         if (errors.Count > 0) return Results.ValidationProblem(errors);
@@ -126,12 +133,12 @@ public static class PublicEndpoints
             await transaction.RollbackAsync();
             return Results.ValidationProblem(result.Errors.GroupBy(x => x.Code).ToDictionary(x => x.Key, x => x.Select(e => e.Description).ToArray()));
         }
-        var membership = new TenantMembership { TenantId = tenant.Id, UserId = user.Id, Status = MembershipStatus.Pending, UnitLabel = Address(plotNo, streetNo, request.Block, project!.Name) };
+        var membership = new TenantMembership { TenantId = tenant.Id, UserId = user.Id, Status = MembershipStatus.Pending, UnitLabel = Address(plotNo, streetNo, block!.Name, project!.Name) };
         var member = new PublicMember
         {
             TenantId = tenant.Id, Membership = membership, Cnic = cnic, FullName = fullName,
             Phone = phone, WhatsAppNumber = whatsappNumber, Email = email, PlotNo = plotNo, StreetNo = streetNo,
-            Block = request.Block?.Trim() ?? string.Empty, ProjectId = project.Id,
+            Block = block.Name, BlockId = block.Id, ProjectId = project.Id,
             NotifyByEmail = request.NotifyByEmail, NotifyByWhatsApp = request.NotifyByWhatsApp
         };
         db.PublicMembers.Add(member);
@@ -185,6 +192,21 @@ public static class PublicEndpoints
     {
         var member = await CurrentMemberAsync(http, db, protection);
         return member is null ? Results.Unauthorized() : Results.Ok(MemberPayload(member, member.Tenant));
+    }
+
+    private static async Task<IResult> SetBlockAsync(PublicBlockRequest request, HttpContext http, AppDbContext db, IDataProtectionProvider protection)
+    {
+        var member = await CurrentMemberAsync(http, db, protection);
+        if (member is null) return Results.Unauthorized();
+        if (member.BlockId is not null) return Results.BadRequest(new { message = "Your block is already set. Contact the society administration to change it." });
+        var block = await BlockService.FindForRegistrationAsync(db, member.TenantId, request.ProjectId, request.BlockId);
+        if (block is null) return Results.BadRequest(new { message = "Select a valid block in your phase." });
+        var tracked = await db.PublicMembers.SingleAsync(x => x.Id == member.Id);
+        tracked.BlockId = block.Id;
+        tracked.Block = block.Name;
+        tracked.ProjectId = block.ProjectId;
+        await db.SaveChangesAsync();
+        return Results.NoContent();
     }
 
     private static async Task<IResult> ListAsync(HttpContext http, AppDbContext db, IDataProtectionProvider protection)
@@ -368,6 +390,7 @@ public static class PublicEndpoints
     {
         member.Id, member.FullName, member.Phone, member.WhatsAppNumber, member.Email, member.PlotNo, member.StreetNo, member.Block,
         member.ProjectId, project = member.Project == null ? null : new { member.Project.Id, member.Project.Name, member.Project.Code },
+        member.BlockId, membershipStatus = member.Membership.Status.ToString(), suspendedUntil = member.Membership.SuspendedUntil, suspensionReason = member.Membership.SuspensionReason,
         member.NotifyByEmail, member.NotifyByWhatsApp,
         tenant = new { tenant.Id, tenant.Name, tenant.Slug }
     };
@@ -376,7 +399,8 @@ public static class PublicEndpoints
     private static string Address(string plotNo, string streetNo, string? block, string project) => $"Plot {plotNo}, Street {streetNo}{(string.IsNullOrWhiteSpace(block) ? "" : $", Block {block.Trim()}")}, {project}";
 }
 
-public sealed record PublicRegistrationRequest(string? SocietySlug, string? FullName, string? Cnic, string? Phone, string? WhatsAppNumber, string? Email, string? Password, string? PlotNo, string? StreetNo, string? Block, Guid? ProjectId, bool NotifyByEmail = true, bool NotifyByWhatsApp = false);
+public sealed record PublicRegistrationRequest(string? SocietySlug, string? FullName, string? Cnic, string? Phone, string? WhatsAppNumber, string? Email, string? Password, string? PlotNo, string? StreetNo, string? Block, Guid? ProjectId, bool NotifyByEmail = true, bool NotifyByWhatsApp = false, Guid? BlockId = null);
+public sealed record PublicBlockRequest(Guid ProjectId, Guid BlockId);
 public sealed record PublicSignInRequest(string? Identifier, string? Cnic, string Password);
 public sealed record PublicComplaintRequest(string Title, string Description, string? Location, Guid CategoryId, ComplaintPriority? Priority, bool PolicyAccepted = false);
 public sealed record PublicCommentRequest(string Body);
