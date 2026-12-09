@@ -138,13 +138,17 @@ export type PublicMember = {
   notifyByEmail: boolean
   notifyByWhatsApp: boolean
   tenant: { id: string; name: string; slug: string }
+  blockId: string | null
+  membershipStatus: string
+  suspendedUntil: string | null
+  suspensionReason: string | null
 }
 
 export type PublicSociety = {
   id: string
   name: string
   slug: string
-  projects: Array<{ id: string; name: string; code: string; description: string }>
+  projects: Array<{ id: string; name: string; code: string; description: string; blocks: Array<{ id: string; name: string; code: string }> }>
   categories: Array<{ id: string; name: string; description: string; color: string; defaultSlaHours: number }>
 }
 
