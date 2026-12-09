@@ -184,17 +184,21 @@ public class LifecycleTests
     }
 
     [Fact]
-    public void Manual_status_change_clears_timed_suspension()
+    public async Task Manual_status_change_clears_timed_suspension_and_saves()
     {
-        var member = new TenantMembership { Status = MembershipStatus.Suspended, SuspendedUntil = DateTimeOffset.UtcNow.AddDays(5), SuspensionReason = "Declined: abusive" };
-        MembershipStatusChange.Apply(member, MembershipStatus.Active);
-        Assert.Equal(MembershipStatus.Active, member.Status);
-        Assert.Null(member.SuspendedUntil);
-        Assert.Null(member.SuspensionReason);
+        using var t = await TestDb.CreateAsync();
+        var member = await t.Db.TenantMemberships.SingleAsync(x => x.Id == t.Seed.ResidentId);
+        member.Status = MembershipStatus.Suspended;
+        member.SuspendedUntil = DateTimeOffset.UtcNow.AddDays(5);
+        member.SuspensionReason = "Declined: abusive";
+        await t.Db.SaveChangesAsync();
 
-        member.SuspendedUntil = DateTimeOffset.UtcNow.AddDays(-1);
-        MembershipStatusChange.Apply(member, MembershipStatus.Suspended);
-        Assert.Equal(MembershipStatus.Suspended, member.Status);
-        Assert.Null(member.SuspendedUntil);
+        MembershipStatusChange.Apply(member, MembershipStatus.Active);
+        await t.Db.SaveChangesAsync();
+
+        var saved = await t.Reopen().TenantMemberships.SingleAsync(x => x.Id == t.Seed.ResidentId);
+        Assert.Equal(MembershipStatus.Active, saved.Status);
+        Assert.Null(saved.SuspendedUntil);
+        Assert.Equal(string.Empty, saved.SuspensionReason);
     }
 }

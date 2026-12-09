@@ -7,6 +7,6 @@ public static class MembershipStatusChange
     {
         member.Status = status;
         member.SuspendedUntil = null;
-        member.SuspensionReason = null;
+        member.SuspensionReason = string.Empty;
     }
 }
