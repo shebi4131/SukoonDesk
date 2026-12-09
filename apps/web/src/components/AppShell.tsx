@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { NavLink, Outlet, useNavigate } from 'react-router-dom'
 import { BarChart3, Bell, Building2, CheckCheck, ChevronDown, LayoutDashboard, LogOut, MapPinned, Menu, MessageSquareText, PanelLeftClose, PanelLeftOpen, Settings, Shield, Tags, UserRoundCog, Users, X } from 'lucide-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -7,13 +7,15 @@ import { Brand } from './Brand'
 import { api } from '../lib/api'
 import type { NotificationFeed } from '../lib/types'
 import { relativeTime } from '../lib/format'
+import { useDismiss } from '../lib/useDismiss'
+import { LanguageSwitcher } from '../i18n/LanguageSwitcher'
 
 const navigation = [
   { to: '/app', label: 'Overview', icon: LayoutDashboard, end: true, permission: 'dashboard.view' },
   { to: '/app/complaints', label: 'Complaints', icon: MessageSquareText, permission: 'complaints.view_own' },
   { to: '/app/people', label: 'Residents & team', icon: Users, permission: 'users.view' },
   { to: '/app/reports', label: 'Reports', icon: BarChart3, permission: 'reports.view' },
-  { to: '/app/categories', label: 'Categories & routing', icon: Tags, permission: 'settings.view' },
+  { to: '/app/categories', label: 'Blocks & routing', icon: Tags, permission: 'settings.view' },
   { to: '/app/projects', label: 'Projects & phases', icon: MapPinned, permission: 'settings.view' },
   { to: '/app/roles', label: 'Roles & access', icon: Shield, permission: 'roles.view' },
   { to: '/app/settings', label: 'Settings', icon: Settings, permission: 'settings.view' },
@@ -26,6 +28,10 @@ export function AppShell() {
   const [notificationsOpen, setNotificationsOpen] = useState(false)
   const [collapsed, setCollapsed] = useState(() => window.localStorage.getItem('sukoondesk.sidebarCollapsed') === 'true')
   const navigate = useNavigate()
+  const notificationRef = useRef<HTMLDivElement>(null)
+  const profileRef = useRef<HTMLDivElement>(null)
+  useDismiss(notificationRef, notificationsOpen, () => setNotificationsOpen(false))
+  useDismiss(profileRef, profileOpen, () => setProfileOpen(false))
   const queryClient = useQueryClient()
   const notifications = useQuery({ queryKey: ['notifications'], queryFn: () => api<NotificationFeed>('/api/notifications/'), refetchInterval: 30_000 })
   const markRead = useMutation({ mutationFn: (id: string) => api<void>(`/api/notifications/${id}/read`, { method: 'POST' }), onSuccess: () => queryClient.invalidateQueries({ queryKey: ['notifications'] }) })
@@ -72,8 +78,9 @@ export function AppShell() {
         <header className="app-header">
           <button className="icon-button mobile-menu" onClick={() => setMenuOpen(true)} aria-label="Open menu"><Menu size={21} /></button>
           <div className="header-spacer" />
-          <div className="notification-wrap"><button className="icon-button notification-button" aria-label="Notifications" onClick={() => setNotificationsOpen(x => !x)}><Bell size={20} />{!!notifications.data?.unreadCount && <span />}</button>{notificationsOpen && <div className="notification-menu"><header><div><strong>Notifications</strong><small>{notifications.data?.unreadCount ?? 0} unread</small></div><button onClick={() => readAll.mutate()}><CheckCheck size={15} /> Mark all read</button></header><div>{notifications.data?.items.map(item => <button className={item.isRead ? '' : 'unread'} key={item.id} onClick={() => { if (!item.isRead) markRead.mutate(item.id); setNotificationsOpen(false); if (item.link) navigate(item.link) }}><i className={`notification-type ${item.type}`} /><span><strong>{item.title}</strong><small>{item.message}</small><time>{relativeTime(item.createdAt)}</time></span></button>)}{!notifications.data?.items.length && <p>No notifications yet.</p>}</div></div>}</div>
-          <div className="profile-wrap">
+          <LanguageSwitcher />
+          <div className="notification-wrap" ref={notificationRef}><button className="icon-button notification-button" aria-label="Notifications" onClick={() => setNotificationsOpen(x => !x)}><Bell size={20} />{!!notifications.data?.unreadCount && <span />}</button>{notificationsOpen && <div className="notification-menu"><header><div><strong>Notifications</strong><small>{notifications.data?.unreadCount ?? 0} unread</small></div><button onClick={() => readAll.mutate()}><CheckCheck size={15} /> Mark all read</button></header><div>{notifications.data?.items.map(item => <button className={item.isRead ? '' : 'unread'} key={item.id} onClick={() => { if (!item.isRead) markRead.mutate(item.id); setNotificationsOpen(false); if (item.link) navigate(item.link) }}><i className={`notification-type ${item.type}`} /><span><strong>{item.title}</strong><small>{item.message}</small><time>{relativeTime(item.createdAt)}</time></span></button>)}{!notifications.data?.items.length && <p>No notifications yet.</p>}</div></div>}</div>
+          <div className="profile-wrap" ref={profileRef}>
             <button className="profile-button" onClick={() => setProfileOpen(value => !value)}>
               <span className="profile-avatar">{user?.displayName.split(' ').map(x => x[0]).slice(0, 2).join('')}</span>
               <span><strong>{user?.displayName}</strong><small>{user?.roles[0]}</small></span>

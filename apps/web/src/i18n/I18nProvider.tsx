@@ -1,5 +1,4 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { LanguageSwitcher } from './LanguageSwitcher'
 
 export type LanguageCode = 'en' | 'ur'
 
@@ -9,6 +8,11 @@ export const supportedLanguages = [
 ]
 
 const ur: Record<string, string> = {
+  'Preparing your workspace…': 'آپ کا ورک اسپیس تیار ہو رہا ہے…',
+  'Track my complaints': 'میری شکایات دیکھیں',
+  'Complaint rules': 'شکایت کے قواعد',
+  'Complaint desk': 'شکایت ڈیسک',
+  'Blocks & routing': 'بلاکس اور روٹنگ',
   'SukoonDesk': 'سکون ڈیسک',
   'Every concern, resolved.': 'ہر شکایت، حل شدہ۔',
   'Overview': 'جائزہ',
@@ -665,7 +669,7 @@ export function I18nProvider({ children }: { children: ReactNode }) {
     t: text => translateCore(text, language),
   }), [language])
 
-  return <I18nContext.Provider value={value}>{children}<LanguageSwitcher /></I18nContext.Provider>
+  return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>
 }
 
 export function useI18n() {

@@ -107,7 +107,6 @@ export function SignInPage() {
       <label>Password<div className="password-input"><input {...register('password')} type={showPassword ? 'text' : 'password'} placeholder="Enter your password" /><button type="button" onClick={() => setShowPassword(x => !x)} aria-label="Toggle password">{showPassword ? <EyeOff size={18} /> : <Eye size={18} />}</button></div>{errors.password && <small className="field-error">{errors.password.message}</small>}</label>
       <div className="form-options"><label className="check-label"><input type="checkbox" {...register('rememberMe')} /> Keep me signed in</label><button type="button" className="link-button" onClick={() => setForgotOpen(true)}>Forgot password?</button></div>
       <button className="button button-primary button-block" disabled={isSubmitting}>{isSubmitting ? 'Signing in…' : 'Sign in'}</button>
-      {!platformMode && <p className="form-switch">New to SukoonDesk? <Link to="/sign-up">Create your society</Link></p>}
     </form>
   </AuthLayout>
 }

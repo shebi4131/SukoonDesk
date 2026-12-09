@@ -2,17 +2,21 @@ import { ArrowRight, BarChart3, BellRing, CheckCircle2, Route, ShieldCheck, User
 import { Link, Navigate } from 'react-router-dom'
 import { Brand } from '../components/Brand'
 import { useAuth } from '../auth/auth-context'
+import { useSociety } from '../lib/society'
+import { SocietyLanding } from './SocietyLanding'
 
 export function LandingPage() {
   const { user } = useAuth()
+  const society = useSociety()
   if (user) return <Navigate to="/app" replace />
+  if (society.isSingleSociety) return <SocietyLanding />
 
   return (
     <div className="marketing-page">
       <header className="marketing-nav shell">
         <Brand />
         <nav><a href="#features">Features</a><a href="#workflow">How it works</a><Link to="/pricing">Pricing</Link><a href="#security">Security</a></nav>
-        <div className="nav-actions"><Link to="/public" className="button button-ghost">Register complaint</Link><Link to="/sign-in" className="text-link">Staff sign in</Link><Link to="/sign-up" className="button button-primary">Request access</Link></div>
+        <div className="nav-actions"><Link to="/public" className="button button-ghost">Register complaint</Link><Link to="/sign-in" className="text-link">Staff sign in</Link></div>
       </header>
 
       <main>
@@ -21,7 +25,7 @@ export function LandingPage() {
             <span className="eyebrow"><span /> Built for better communities</span>
             <h1>Every concern deserves a <em>clear resolution.</em></h1>
             <p>SukoonDesk brings residents, supervisors, and management together in one calm, accountable workspace.</p>
-            <div className="hero-actions"><Link to="/public" className="button button-primary button-large">Register a complaint <ArrowRight size={18} /></Link><Link to="/sign-up" className="button button-ghost button-large">Create your society</Link></div>
+            <div className="hero-actions"><Link to="/public" className="button button-primary button-large">Register a complaint <ArrowRight size={18} /></Link></div>
             <div className="hero-proof"><span><CheckCircle2 size={17} /> Flexible plans</span><span><CheckCircle2 size={17} /> Set up in minutes</span><span><CheckCircle2 size={17} /> Guided onboarding</span></div>
           </div>
           <div className="hero-visual" aria-label="SukoonDesk dashboard preview">
@@ -52,7 +56,7 @@ export function LandingPage() {
 
         <section id="workflow" className="workflow-section"><div className="shell workflow-inner"><div><span className="kicker light">From concern to closure</span><h2>A simple path everyone can follow.</h2><p>Residents always know what is happening. Teams always know what to do next.</p></div><div className="workflow-steps">{[['01','Resident submits','Details, location and evidence arrive together.'],['02','SukoonDesk routes','The right supervisor is assigned with an SLA.'],['03','Everyone stays updated','A clear timeline keeps residents and teams aligned.'],['04','Resolve and improve','Close the loop, collect feedback and spot trends.']].map(([number,title,text]) => <article key={number}><span>{number}</span><div><h3>{title}</h3><p>{text}</p></div></article>)}</div></div></section>
 
-        <section className="cta-section shell"><div><span><UsersRound /></span><h2>Bring more sukoon to your society.</h2><p>Start with the foundation today and grow into complete community operations.</p><Link to="/sign-up" className="button button-light button-large">Create your workspace <ArrowRight size={18} /></Link></div></section>
+        <section className="cta-section shell"><div><span><UsersRound /></span><h2>Bring more sukoon to your society.</h2><p>Start with the foundation today and grow into complete community operations.</p><Link to="/public" className="button button-light button-large">Register a complaint <ArrowRight size={18} /></Link></div></section>
       </main>
       <footer className="marketing-footer shell"><Brand /><p>© 2026 SukoonDesk. Every concern, resolved. · Developed by Codeloom</p><div><Link to="/terms">Terms</Link><Link to="/privacy">Privacy</Link><a href="#security">Security</a></div></footer>
     </div>

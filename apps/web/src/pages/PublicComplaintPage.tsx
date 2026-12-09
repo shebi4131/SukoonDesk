@@ -2,7 +2,9 @@ import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { CheckCircle2, Clock3, Eye, EyeOff, FileImage, LogIn, LogOut, MapPin, MessageSquareText, Search, Send, ShieldCheck, UploadCloud, UserPlus } from 'lucide-react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useParams, useSearchParams } from 'react-router-dom'
+import { useSociety } from '../lib/society'
+import { LanguageSwitcher } from '../i18n/LanguageSwitcher'
 import { Brand } from '../components/Brand'
 import { api, ApiError } from '../lib/api'
 import type { PublicComplaint, PublicMember, PublicSociety } from '../lib/types'
@@ -13,7 +15,9 @@ type PublicTab = 'register' | 'sign-in' | 'new' | 'mine' | 'track'
 export function PublicComplaintPage() {
   const { societySlug: routeSocietySlug = '' } = useParams()
   const queryClient = useQueryClient()
-  const [tab, setTab] = useState<PublicTab>('register')
+  const [searchParams] = useSearchParams()
+  const singleSociety = useSociety()
+  const [tab, setTab] = useState<PublicTab>(() => { const t = searchParams.get('tab'); return t === 'mine' || t === 'track' || t === 'new' ? 'sign-in' : 'register' })
   const [message, setMessage] = useState('')
   const [createdNumber, setCreatedNumber] = useState('')
   const [trackingNumber, setTrackingNumber] = useState('')
@@ -27,7 +31,7 @@ export function PublicComplaintPage() {
   const { data: societies = [] } = useQuery({ queryKey: ['public-societies'], queryFn: () => api<Array<{ id: string; name: string; slug: string }>>('/api/public/societies') })
   const { data: memberSession } = useQuery({ queryKey: ['public-member'], queryFn: () => api<PublicMember>('/api/public/me'), retry: false })
   const member = memberSession
-  const effectiveSocietySlug = member?.tenant.slug ?? selectedSocietySlug
+  const effectiveSocietySlug = member?.tenant.slug ?? (selectedSocietySlug || singleSociety.singleSocietySlug || '')
   const { data: society } = useQuery({ queryKey: ['public-society', effectiveSocietySlug], queryFn: () => api<PublicSociety>(`/api/public/societies/${effectiveSocietySlug}`), enabled: !!effectiveSocietySlug, retry: false })
   const { data: complaints = [] } = useQuery({ queryKey: ['public-complaints'], queryFn: () => api<Array<Pick<PublicComplaint, 'number' | 'title' | 'status' | 'priority' | 'location' | 'createdAt' | 'updatedAt' | 'dueAt' | 'category'>>>('/api/public/complaints'), enabled: !!member })
 
@@ -43,7 +47,7 @@ export function PublicComplaintPage() {
     const form = new FormData(event.currentTarget)
     const values = {
       fullName: String(form.get('fullName') ?? '').trim(),
-      societySlug: selectedSocietySlug,
+      societySlug: effectiveSocietySlug,
       cnic: String(form.get('cnic') ?? '').trim(),
       phone: String(form.get('phone') ?? '').trim(),
       whatsAppNumber: String(form.get('whatsAppNumber') ?? '').trim(),
@@ -119,13 +123,13 @@ export function PublicComplaintPage() {
   }
 
   return <div className="public-desk">
-    <header className="public-nav"><Brand /><div><span><ShieldCheck size={15} /> Secure complaint desk</span>{member && <><strong>{member.fullName}</strong><button onClick={signOut}><LogOut size={15} /> Sign out</button></>}</div></header>
+    <header className="public-nav"><Brand /><div><LanguageSwitcher variant="nav" /><span><ShieldCheck size={15} /> Secure complaint desk</span>{member && <><strong>{member.fullName}</strong><button onClick={signOut}><LogOut size={15} /> Sign out</button></>}</div></header>
     <section className="public-hero"><div><span className="kicker">{society?.name ?? 'Community service desk'}</span><h1>Tell us what needs attention.</h1><p>Register a concern, attach photos, and follow every update with your unique complaint number.</p><button className="button public-track-cta" onClick={() => { if (member) setTab('track'); else { setTab('sign-in'); setMessage('Sign in with your member account to securely track a complaint.') } }}><Search size={17} /> Track complaint</button></div><div className="public-trust"><span><CheckCircle2 /> Trackable</span><span><Clock3 /> SLA monitored</span><span><ShieldCheck /> Private</span></div></section>
     <main className="public-shell">
       <nav className="public-tabs">{member ? <><button className={visibleTab === 'new' ? 'active' : ''} onClick={() => setTab('new')}><Send /> New complaint</button><button className={visibleTab === 'mine' ? 'active' : ''} onClick={() => setTab('mine')}><MessageSquareText /> My complaints</button><button className={visibleTab === 'track' ? 'active' : ''} onClick={() => setTab('track')}><Search /> Track complaint</button></> : <><button className={visibleTab === 'register' ? 'active' : ''} onClick={() => setTab('register')}><UserPlus /> Register</button><button className={visibleTab === 'sign-in' ? 'active' : ''} onClick={() => setTab('sign-in')}><LogIn /> Member sign in & track</button></>}</nav>
       {message && <div className={`public-message ${createdNumber ? 'success' : ''}`}>{message}</div>}
       {!member && tab === 'register' && <section className="public-card"><div className="public-card-heading"><span><UserPlus /></span><div><h2>Register as a society member</h2><p>Select your registered society, then submit your details for administrator approval.</p></div></div>{approvalSubmitted ? <div className="approval-success"><CheckCircle2 /><h2>Registration submitted</h2><p>Your account will be activated after your society administrator approves it—normally within 1 hour. You can sign in once approved.</p><button className="button button-primary" onClick={() => { setApprovalSubmitted(false); setTab('sign-in') }}>Go to member sign in</button></div> : <form className="public-form" onSubmit={register}>
-        <div className="society-registration-picker wide"><label>Registered society<input value={societySearch} onChange={event => { setSocietySearch(event.target.value); setSelectedSocietySlug('') }} placeholder="Search and select your society" autoComplete="off" /></label>{societySearch && !selectedSocietySlug && <div className="society-registration-results">{societies.filter(item => `${item.name} ${item.slug}`.toLowerCase().includes(societySearch.toLowerCase())).slice(0, 8).map(item => <button type="button" key={item.id} onClick={() => { setSelectedSocietySlug(item.slug); setSocietySearch(item.name) }}><strong>{item.name}</strong><small>{item.slug}</small></button>)}{!societies.some(item => `${item.name} ${item.slug}`.toLowerCase().includes(societySearch.toLowerCase())) && <span>No registered society found.</span>}</div>}{selectedSocietySlug && <small className="selected-society-note"><ShieldCheck size={14} /> Registration will be sent to {societySearch}.</small>}</div>
+        {!singleSociety.isSingleSociety && <div className="society-registration-picker wide"><label>Registered society<input value={societySearch} onChange={event => { setSocietySearch(event.target.value); setSelectedSocietySlug('') }} placeholder="Search and select your society" autoComplete="off" /></label>{societySearch && !selectedSocietySlug && <div className="society-registration-results">{societies.filter(item => `${item.name} ${item.slug}`.toLowerCase().includes(societySearch.toLowerCase())).slice(0, 8).map(item => <button type="button" key={item.id} onClick={() => { setSelectedSocietySlug(item.slug); setSocietySearch(item.name) }}><strong>{item.name}</strong><small>{item.slug}</small></button>)}{!societies.some(item => `${item.name} ${item.slug}`.toLowerCase().includes(societySearch.toLowerCase())) && <span>No registered society found.</span>}</div>}{selectedSocietySlug && <small className="selected-society-note"><ShieldCheck size={14} /> Registration will be sent to {societySearch}.</small>}</div>}
         <label className="wide">Full name<input name="fullName" required minLength={2} autoComplete="name" placeholder="As shown on CNIC" /></label><label>CNIC<input name="cnic" required inputMode="numeric" maxLength={15} placeholder="35202-1234567-1" /></label><label>Phone number<input name="phone" required inputMode="tel" autoComplete="tel" placeholder="03xx xxxxxxx" /></label><label>WhatsApp number<input name="whatsAppNumber" required inputMode="tel" autoComplete="tel" placeholder="03xx xxxxxxx" /></label><label>Email address<input name="email" type="email" required autoComplete="email" placeholder="you@example.com" /></label><label>Password<div className="password-input"><input name="password" type={showPassword ? 'text' : 'password'} required minLength={8} autoComplete="new-password" placeholder="8+ chars, uppercase & number" /><button type="button" onClick={() => setShowPassword(value => !value)} aria-label={showPassword ? 'Hide password' : 'Show password'} title={showPassword ? 'Hide password' : 'Show password'}>{showPassword ? <EyeOff size={18} /> : <Eye size={18} />}</button></div></label>
         <div className="form-divider wide"><span>Property address</span></div><label>Plot number<input name="plotNo" required placeholder="124" /></label><label>Street number<input name="streetNo" required placeholder="12" /></label><label>Block <small>Optional</small><input name="block" placeholder="A" /></label><label>Project / phase<select name="projectId" required><option value="">Select project</option>{society?.projects.map(project => <option key={project.id} value={project.id}>{project.code ? `${project.code} — ` : ''}{project.name}</option>)}</select></label><div className="preference-card wide"><div><strong>Complaint updates</strong><small>Email is enabled by default. WhatsApp updates are optional where supported by your society.</small></div><label><span>Email</span><input name="notifyByEmail" type="checkbox" defaultChecked /></label><label><span>WhatsApp</span><input name="notifyByWhatsApp" type="checkbox" /></label></div><button className="button button-primary wide" disabled={busy}>{busy ? 'Creating account…' : 'Register member account'}</button>
       </form>}</section>}

@@ -1,0 +1,54 @@
+/* Boot screen */
+.boot-screen{min-height:100vh;display:grid;grid-template-rows:1fr auto;place-items:center;padding:24px;background:radial-gradient(120% 80% at 50% 0%,#e6f3f5 0%,#f8fafc 60%)}
+.boot-card{display:grid;justify-items:center;gap:14px;text-align:center}
+.boot-monogram{display:grid;place-items:center;width:64px;height:64px;border-radius:18px;background:var(--primary);color:#fff;font-weight:800;font-size:22px;letter-spacing:.02em;box-shadow:0 14px 34px rgba(21,94,117,.28)}
+.boot-plan{display:grid;grid-template-columns:repeat(4,14px);gap:5px;margin:8px 0 4px}
+.boot-plan i{width:14px;height:14px;border-radius:3px;background:#d3e6ea;animation:boot-plot 1.6s ease-in-out infinite}
+@keyframes boot-plot{0%,100%{background:#d3e6ea}35%{background:var(--primary)}60%{background:#2ba8bb}}
+.boot-card strong{font-size:18px;color:var(--slate-950)}
+.boot-card p{margin:0;color:var(--slate-500);font-size:13.5px}
+.boot-footer{color:#94a3b8;font-size:11.5px}
+@media (prefers-reduced-motion:reduce){.boot-plan i{animation:none;background:#9cc9d2}}
+
+/* Society brand */
+.brand-society{display:inline-flex;align-items:center;gap:10px;text-decoration:none}
+.society-mark{font-size:14px;font-weight:800;color:#fff;letter-spacing:.02em}
+.brand-society-text{display:flex;flex-direction:column;line-height:1.15}
+.brand-society-text b{color:var(--slate-950);font-size:15.5px}
+.brand-society-text small{color:var(--slate-500);font-size:11.5px;font-weight:500}
+.sidebar .brand-society-text b{color:inherit}
+
+/* Header actions */
+.header-actions{display:flex;align-items:center;gap:10px}
+
+/* Single-society landing */
+.society-landing{min-height:100vh;display:flex;flex-direction:column;background:#f6f9fa;color:var(--slate-950)}
+.society-nav{display:flex;align-items:center;justify-content:space-between;gap:16px;width:min(1120px,100% - 40px);margin:0 auto;padding:22px 0}
+.society-nav nav{display:flex;align-items:center;gap:14px}
+.society-staff-link{color:var(--slate-700);font-weight:600;font-size:14px;text-decoration:none}
+.society-staff-link:hover{color:var(--primary)}
+.society-landing main{flex:1;width:min(1120px,100% - 40px);margin:0 auto}
+.society-hero{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(300px,.85fr);gap:56px;align-items:center;padding:48px 0 64px}
+.society-hero h1{margin:0;font-size:clamp(32px,4.4vw,50px);line-height:1.08;letter-spacing:-.025em;max-width:16ch}
+.society-hero-copy>p{max-width:56ch;margin:20px 0 0;color:var(--slate-700);font-size:17px;line-height:1.6}
+.society-hero-actions{display:flex;flex-wrap:wrap;gap:12px;margin-top:28px}
+.society-hero .society-hero-note{margin-top:22px;font-size:13.5px;color:var(--slate-500)}
+.society-journey{list-style:none;margin:0;padding:26px 26px 26px 22px;background:#fff;border:1px solid #dbe7ea;border-radius:20px;box-shadow:0 24px 60px rgba(21,94,117,.10)}
+.society-journey li{position:relative;display:grid;grid-template-columns:28px 1fr;gap:14px;padding:0 0 20px}
+.society-journey li:last-child{padding-bottom:0}
+.society-journey li:not(:last-child)::before{content:"";position:absolute;left:13px;top:28px;bottom:0;width:2px;background:#e2ecef}
+.society-journey li.done:not(:last-child)::before{background:var(--primary)}
+.journey-dot{display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:#eef4f6;color:var(--slate-500);font-size:12px;font-weight:700;border:2px solid #e2ecef}
+.society-journey li.done .journey-dot{background:var(--primary);border-color:var(--primary);color:#fff}
+.society-journey li.current .journey-dot{background:#fff;border-color:var(--primary);color:var(--primary);box-shadow:0 0 0 5px rgba(21,94,117,.12)}
+.society-journey strong{display:block;font-size:15px}
+.society-journey small{display:block;margin-top:2px;color:var(--slate-500);font-size:13px;line-height:1.45}
+.society-journey li.current strong{color:var(--primary)}
+.society-policy{margin:0 0 64px;padding:32px 36px;border-radius:20px;background:#0f3f4d;color:#e6f2f4}
+.society-policy h2{margin:0;color:#fff;font-size:22px}
+.society-policy>p{margin:8px 0 18px;color:#b7d5dc;max-width:62ch}
+.society-policy ul{margin:0;padding-left:20px;columns:2;column-gap:40px}
+.society-policy li{break-inside:avoid;margin:0 0 10px;line-height:1.55}
+.society-footer{display:flex;justify-content:space-between;gap:12px;width:min(1120px,100% - 40px);margin:0 auto;padding:22px 0;border-top:1px solid #dbe7ea;color:var(--slate-500);font-size:13px}
+.society-footer span:last-child{display:flex;gap:16px}.society-footer a{color:inherit}
+@media(max-width:860px){.society-hero{grid-template-columns:1fr;gap:36px;padding-top:24px}.society-policy ul{columns:1}.society-policy{padding:26px 22px}}
