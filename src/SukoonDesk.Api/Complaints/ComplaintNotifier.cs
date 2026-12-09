@@ -62,7 +62,9 @@ public sealed class ComplaintNotifier(AppDbContext db, NotificationDispatcher di
             $"Status: {ComplaintRules.Label(c.Status)}",
             $"Target date: {Local(c.DueAt)}"
         };
-        await ToResidentAsync(c, "Complaint approved", string.Join('\n', lines), "success", true, ct);
+        // Staff-logged complaints have no resident account to tell.
+        if (await db.PublicMembers.AnyAsync(x => x.MembershipId == c.CreatedByMembershipId, ct))
+            await ToResidentAsync(c, "Complaint approved", string.Join('\n', lines), "success", true, ct);
         if (c.AssignedToMembershipId.HasValue)
             await ToSupervisorAsync(c, "New complaint assigned", $"{c.Number}: {c.Title}\n{lines[2]}\nTarget date: {Local(c.DueAt)}", "assignment", true, ct);
         else

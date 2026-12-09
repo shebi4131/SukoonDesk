@@ -182,4 +182,19 @@ public class LifecycleTests
         Assert.True(PublicEndpoints.CanUsePortal(new TenantMembership { Status = MembershipStatus.Active }));
         Assert.False(PublicEndpoints.CanUsePortal(new TenantMembership { Status = MembershipStatus.Pending }));
     }
+
+    [Fact]
+    public void Manual_status_change_clears_timed_suspension()
+    {
+        var member = new TenantMembership { Status = MembershipStatus.Suspended, SuspendedUntil = DateTimeOffset.UtcNow.AddDays(5), SuspensionReason = "Declined: abusive" };
+        MembershipStatusChange.Apply(member, MembershipStatus.Active);
+        Assert.Equal(MembershipStatus.Active, member.Status);
+        Assert.Null(member.SuspendedUntil);
+        Assert.Null(member.SuspensionReason);
+
+        member.SuspendedUntil = DateTimeOffset.UtcNow.AddDays(-1);
+        MembershipStatusChange.Apply(member, MembershipStatus.Suspended);
+        Assert.Equal(MembershipStatus.Suspended, member.Status);
+        Assert.Null(member.SuspendedUntil);
+    }
 }

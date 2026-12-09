@@ -50,7 +50,7 @@ public class ComplaintRulesTests
     public void Supervisor_cannot_approve()
     {
         Assert.False(ComplaintRules.CanTransition(C(ComplaintStatus.Submitted), ComplaintStatus.Assigned, Supervisor));
-        Assert.True(ComplaintRules.CanTransition(C(ComplaintStatus.Submitted), ComplaintStatus.Assigned, Admin));
+        Assert.True(ComplaintRules.CanTransition(C(ComplaintStatus.Submitted), ComplaintStatus.Approved, Admin));
         Assert.True(ComplaintRules.CanTransition(C(ComplaintStatus.Submitted), ComplaintStatus.Rejected, Admin));
     }
 
@@ -119,5 +119,16 @@ public class ComplaintRulesTests
         Assert.Contains(ComplaintStatus.InProgress, work);
         Assert.Contains(ComplaintStatus.Resolved, work);
         Assert.DoesNotContain(ComplaintStatus.Closed, work);
+    }
+
+    [Fact]
+    public async Task Status_route_cannot_assign_without_approval_or_assignee()
+    {
+        using var t = await TestDb.CreateAsync();
+        var admin = await ComplaintViewerFactory.ForStaffAsync(t.Db, t.Seed.AdminId);
+        var supervisor = await ComplaintViewerFactory.ForStaffAsync(t.Db, t.Seed.SupervisorId);
+        Assert.False(ComplaintRules.CanTransition(t.NewComplaint(ComplaintStatus.Submitted), ComplaintStatus.Assigned, admin));
+        Assert.False(ComplaintRules.CanTransition(t.NewComplaint(ComplaintStatus.Approved), ComplaintStatus.Assigned, supervisor));
+        Assert.False(ComplaintRules.CanTransition(t.NewComplaint(ComplaintStatus.Approved), ComplaintStatus.Assigned, admin));
     }
 }

@@ -180,4 +180,19 @@ public class ModerationTests
         Assert.NotNull(c.ApprovedAt);
         Assert.DoesNotContain(await NotesFor(t, t.Seed.AdminId), x => x.Title.Contains("awaiting"));
     }
+
+    [Fact]
+    public async Task Staff_creator_gets_no_resident_approval_notice()
+    {
+        using var t = await TestDb.CreateAsync();
+        var block = await AddBlockAsync(t, t.Seed.SupervisorId);
+        var (moderation, _, email) = Services.For(t.Db);
+
+        await moderation.CreateByStaffAsync(t.Seed.TenantId, t.Seed.ManagerId,
+            new CreateComplaintRequest("Street light", "Broken light", "Street 4", t.Seed.CategoryId, null, block.Id), default);
+
+        Assert.DoesNotContain(await NotesFor(t, t.Seed.ManagerId), x => x.Title == "Complaint approved");
+        Assert.DoesNotContain(email.Sent, x => x.To == "manager@test.local");
+        Assert.Contains(await NotesFor(t, t.Seed.SupervisorId), x => x.Title == "New complaint assigned");
+    }
 }

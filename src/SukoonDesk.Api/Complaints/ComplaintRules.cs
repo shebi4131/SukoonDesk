@@ -61,8 +61,8 @@ public static class ComplaintRules
         return c.Status switch
         {
             ComplaintStatus.Submitted or ComplaintStatus.Acknowledged =>
-                v.CanApprove && to is ComplaintStatus.Assigned or ComplaintStatus.Approved or ComplaintStatus.Rejected,
-            ComplaintStatus.Approved => to == ComplaintStatus.Assigned && (v.CanApprove || v.CanUpdateStatus),
+                v.CanApprove && to is ComplaintStatus.Approved or ComplaintStatus.Rejected,
+            ComplaintStatus.Approved => false, // assignment happens through approve/assign, which set an assignee
             ComplaintStatus.Resolved => isOwner && to is ComplaintStatus.Closed or ComplaintStatus.Reopened,
             ComplaintStatus.Closed => v.CanApprove && to == ComplaintStatus.Reopened,
             _ => isWorker && WorkTransitions.TryGetValue(c.Status, out var allowed) && allowed.Contains(to)

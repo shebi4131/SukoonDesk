@@ -239,7 +239,7 @@ public static class OperationsAdminEndpoints
             return Results.BadRequest(new { message = "Use Active for approval, Suspended for temporary access removal, or Remove for permanent deletion." });
         if (id == currentMembershipId && request.Status != MembershipStatus.Active) return Results.BadRequest(new { message = "You cannot suspend your own membership." });
         var member = await db.TenantMemberships.SingleOrDefaultAsync(x => x.Id == id && x.TenantId == tenantId);
-        if (member is null) return Results.NotFound(); member.Status = request.Status; await db.SaveChangesAsync(); return Results.NoContent();
+        if (member is null) return Results.NotFound(); MembershipStatusChange.Apply(member, request.Status); await db.SaveChangesAsync(); return Results.NoContent();
     }
 
     private static async Task<IResult> UpdateMemberRolesAsync(Guid id, MemberRolesRequest request, ClaimsPrincipal principal, AppDbContext db)
