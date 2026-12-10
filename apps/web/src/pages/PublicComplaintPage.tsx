@@ -227,11 +227,11 @@ export function PublicComplaintPage() {
     <main className="rp-auth">
       <section className="rp-intro">
         <p className="rp-society">{societyName === 'your society' ? 'Resident complaint desk' : societyName}</p>
-        <h1>Report a problem at home and follow it until it’s fixed.</h1>
+        <h1><Bi en="Report a problem at home and follow it until it’s fixed." ur="گھر کا مسئلہ درج کریں اور حل ہونے تک اس پر نظر رکھیں۔" /></h1>
         <ol className="rp-steps">
-          <li><strong>Register once</strong><span>The society office approves your account, usually within an hour.</span></li>
-          <li><strong>Report the problem</strong><span>Add photos, a short video or a voice note so the right person understands it.</span></li>
-          <li><strong>Track every step</strong><span>Your block supervisor is assigned and you’re notified at each stage.</span></li>
+          <li><strong><Bi layout="row" en="Register once" ur="ایک بار رجسٹر کریں" /></strong><span><Bi en="The society office approves your account, usually within an hour." ur="سوسائٹی آفس عموماً ایک گھنٹے کے اندر آپ کے اکاؤنٹ کی منظوری دیتا ہے۔" /></span></li>
+          <li><strong><Bi layout="row" en="Report the problem" ur="مسئلہ درج کریں" /></strong><span><Bi en="Add photos, a short video or a voice note so the right person understands it." ur="تصاویر، مختصر ویڈیو یا وائس نوٹ شامل کریں تاکہ متعلقہ شخص مسئلہ سمجھ سکے۔" /></span></li>
+          <li><strong><Bi layout="row" en="Track every step" ur="ہر مرحلے پر نظر رکھیں" /></strong><span><Bi en="Your block supervisor is assigned and you’re notified at each stage." ur="آپ کے بلاک کا سپروائزر مقرر ہوتا ہے اور ہر مرحلے پر آپ کو اطلاع دی جاتی ہے۔" /></span></li>
         </ol>
       </section>
 
