@@ -113,7 +113,7 @@ public static class BlockEndpoints
     private static async Task<IResult> SupervisorsAsync(ClaimsPrincipal principal, AppDbContext db)
     {
         var (tenantId, _) = ComplaintEndpoints.Context(principal);
-        var rows = await db.TenantMemberships.AsNoTracking()
+        var rows = await SupportAccess.WithoutPlatformAdmins(db.TenantMemberships.AsNoTracking())
             .Where(x => x.TenantId == tenantId && x.Status == MembershipStatus.Active && db.MembershipRoles.Any(r => r.MembershipId == x.Id && r.Role.IsActive && r.Role.CanReceiveAssignments))
             .OrderBy(x => x.User.DisplayName).Select(x => new { x.Id, x.User.DisplayName, x.User.Email }).ToListAsync();
         return Results.Ok(rows);

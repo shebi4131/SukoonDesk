@@ -76,7 +76,7 @@ public static class OperationsAdminEndpoints
     private static async Task<IResult> ListMembersAsync(ClaimsPrincipal principal, AppDbContext db, string? status)
     {
         var (tenantId, _) = ComplaintEndpoints.Context(principal);
-        var query = db.TenantMemberships.Where(x => x.TenantId == tenantId && x.Status != MembershipStatus.Deleted);
+        var query = SupportAccess.WithoutPlatformAdmins(db.TenantMemberships).Where(x => x.TenantId == tenantId && x.Status != MembershipStatus.Deleted);
         if (Enum.TryParse<MembershipStatus>(status, true, out var parsed)) query = query.Where(x => x.Status == parsed);
         return Results.Ok(await query.OrderBy(x => x.User.DisplayName).Select(x => new
         {
@@ -94,7 +94,7 @@ public static class OperationsAdminEndpoints
     private static async Task<IResult> EligibleAssigneesAsync(ClaimsPrincipal principal, AppDbContext db)
     {
         var (tenantId, _) = ComplaintEndpoints.Context(principal);
-        return Results.Ok(await db.TenantMemberships
+        return Results.Ok(await SupportAccess.WithoutPlatformAdmins(db.TenantMemberships)
             .Where(x => x.TenantId == tenantId && x.Status == MembershipStatus.Active &&
                 db.MembershipRoles.Any(role => role.MembershipId == x.Id && role.Role.IsActive && role.Role.CanReceiveAssignments))
             .OrderBy(x => x.User.DisplayName)
@@ -135,7 +135,7 @@ public static class OperationsAdminEndpoints
         var roleIds = await db.TenantRoles.Where(x => x.TenantId == tenantId && x.IsActive && request.RoleIds.Contains(x.Id)).Select(x => x.Id).ToListAsync(cancellationToken);
         if (roleIds.Count == 0) return Results.ValidationProblem(new Dictionary<string, string[]> { ["roleIds"] = ["Select at least one active role."] });
         var tenant = await db.Tenants.SingleAsync(x => x.Id == tenantId, cancellationToken);
-        var staffCount = await db.TenantMemberships.CountAsync(x => x.TenantId == tenantId && x.Status != MembershipStatus.Deleted && !db.PublicMembers.Any(publicMember => publicMember.MembershipId == x.Id), cancellationToken);
+        var staffCount = await SupportAccess.WithoutPlatformAdmins(db.TenantMemberships).CountAsync(x => x.TenantId == tenantId && x.Status != MembershipStatus.Deleted && !db.PublicMembers.Any(publicMember => publicMember.MembershipId == x.Id), cancellationToken);
         if (staffCount >= tenant.StaffLimit)
             return Results.Problem("This society has reached its staff allowance. Ask the SukoonDesk administrator to update the subscription.", statusCode: StatusCodes.Status403Forbidden);
         var email = request.Email.Trim().ToLowerInvariant();

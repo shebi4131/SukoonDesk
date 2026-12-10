@@ -19,14 +19,14 @@ export function ComplaintsPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const canApprove = hasPermission('complaints.approve')
   const assigneeId = searchParams.get('assignee') ?? ''
-  const [view, setView] = useState<'queue' | 'all'>('all')
+  const [view, setView] = useState<'queue' | 'all'>(() => searchParams.get('view') === 'queue' ? 'queue' : 'all')
   const [pickedStatus, setStatus] = useState('')
-  const status = view === 'queue' ? 'Submitted' : pickedStatus
+  const status = view === 'queue' ? 'AwaitingApproval' : pickedStatus
   const [search, setSearch] = useState('')
   const [draft, setDraft] = useState<Draft | null>(null)
   const [error, setError] = useState('')
   const query = new URLSearchParams({ ...(status && { status }), ...(search && { search }), ...(assigneeId && { assigneeId }) }).toString()
-  const queue = useQuery({ queryKey: ['complaints', 'queue-count'], queryFn: () => api<ComplaintList>('/api/complaints/?status=Submitted&pageSize=1'), enabled: canApprove })
+  const queue = useQuery({ queryKey: ['complaints', 'queue-count'], queryFn: () => api<ComplaintList>('/api/complaints/?status=AwaitingApproval&pageSize=1'), enabled: canApprove })
   const complaints = useQuery({ queryKey: ['complaints', status, search, assigneeId], queryFn: () => api<ComplaintList>(`/api/complaints/?${query}`) })
   const categories = useQuery({ queryKey: ['categories'], queryFn: () => api<ComplaintCategory[]>('/api/categories/') })
   const blockOptions = useQuery({ queryKey: ['blocks'], queryFn: () => api<BlockOption[]>('/api/blocks/'), enabled: !!draft })

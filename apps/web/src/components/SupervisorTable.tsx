@@ -25,3 +25,21 @@ export function SupervisorTable({ rows, compact = false }: { rows: SupervisorRep
     </tr>)}</tbody>
   </table></div>
 }
+
+const initialsOf = (name: string) => name.split(' ').filter(Boolean).map(x => x[0]).slice(0, 2).join('').toUpperCase()
+
+/** Dashboard summary: one card per supervisor with the four numbers that matter. */
+export function SupervisorCards({ rows }: { rows: SupervisorReportRow[] }) {
+  return <ul className="sup-cards">{rows.map(r => {
+    const rate = Math.round(r.completionRate * 100)
+    return <li key={r.membershipId}><Link to={`/app/complaints?assignee=${r.membershipId}`}>
+      <div className="sup-who"><span className="sup-avatar">{initialsOf(r.name)}</span><div><strong>{r.name}</strong><small>{r.blocks.length ? r.blocks.join(', ') : 'No block'}</small></div></div>
+      <div className="sup-rate"><div><span>Completed</span><b>{r.completed} of {r.assigned}</b></div><span className="sup-bar"><i style={{ width: `${rate}%` }} /></span></div>
+      <dl className="sup-stats">
+        <div><dt>Open</dt><dd>{r.open}</dd></div>
+        <div className={r.overdue ? 'bad' : ''}><dt>Overdue</dt><dd>{r.overdue}</dd></div>
+        <div><dt>Avg. fix</dt><dd>{hours(r.avgHoursToComplete)}</dd></div>
+      </dl>
+    </Link></li>
+  })}</ul>
+}

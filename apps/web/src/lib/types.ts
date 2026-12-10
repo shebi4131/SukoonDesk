@@ -5,6 +5,7 @@ export type CurrentUser = {
   email: string
   mustChangePassword: boolean
   isPlatformAdmin: boolean
+  isPlatformWorkspace: boolean
   tenant: { tenantId: string; name: string; slug: string }
   roles: string[]
   permissions: string[]

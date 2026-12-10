@@ -46,7 +46,8 @@ builder.Services
 
 builder.Services.ConfigureApplicationCookie(options =>
 {
-    options.Cookie.Name = "sukoondesk.session";
+    options.Cookie.Name = SessionArea.SocietyCookie;
+    options.CookieManager = new AreaCookieManager();
     options.Cookie.HttpOnly = true;
     options.Cookie.SameSite = SameSiteMode.Lax;
     options.Cookie.SecurePolicy = builder.Environment.IsDevelopment() ? CookieSecurePolicy.SameAsRequest : CookieSecurePolicy.Always;
@@ -132,10 +133,19 @@ builder.Services.AddCors(options => options.AddDefaultPolicy(policy => policy
 
 var app = builder.Build();
 
-app.UseForwardedHeaders(new ForwardedHeadersOptions
+// Behind a hosting proxy (Render, a load balancer) the client address and HTTPS arrive in forwarded headers.
+// Trust the nearest proxy outside Development so rate limits apply per visitor and cookies are marked secure.
+var forwarded = new ForwardedHeadersOptions
 {
-    ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto
-});
+    ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto,
+    ForwardLimit = 1
+};
+if (!app.Environment.IsDevelopment())
+{
+    forwarded.KnownIPNetworks.Clear();
+    forwarded.KnownProxies.Clear();
+}
+app.UseForwardedHeaders(forwarded);
 
 await using (var scope = app.Services.CreateAsyncScope())
 {
@@ -184,7 +194,7 @@ app.Use(async (context, next) =>
     context.Response.Headers.XContentTypeOptions = "nosniff";
     context.Response.Headers.XFrameOptions = "DENY";
     context.Response.Headers["Referrer-Policy"] = "strict-origin-when-cross-origin";
-    context.Response.Headers.ContentSecurityPolicy = "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; font-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
+    context.Response.Headers.ContentSecurityPolicy = "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; script-src 'self'; connect-src 'self'; font-src 'self' https://fonts.gstatic.com; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
     context.Response.Headers["Permissions-Policy"] = "camera=(self), microphone=(self), geolocation=()";
     await next();
 });

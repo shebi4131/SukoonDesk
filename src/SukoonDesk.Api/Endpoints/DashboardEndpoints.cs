@@ -27,7 +27,7 @@ public static class DashboardEndpoints
         var end = DateOnly.TryParse(to, out var endDate) ? endDate.AddDays(1).ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc) : now.UtcDateTime.AddDays(1);
         Guid.TryParse(principal.FindFirstValue("membership_id"), out var viewerMembershipId);
         var viewer = await ComplaintViewerFactory.ForStaffAsync(db, viewerMembershipId);
-        var allRows = await ComplaintRules.VisibleTo(db.Complaints.AsNoTracking().Where(x => x.TenantId == tenantId), viewer)
+        var allRows = await ComplaintRules.ApprovedOnly(ComplaintRules.VisibleTo(db.Complaints.AsNoTracking().Where(x => x.TenantId == tenantId), viewer))
             .Include(x => x.Category).Include(x => x.AssignedToMembership).ThenInclude(x => x!.User)
             .Include(x => x.CreatedByMembership).ThenInclude(x => x.User).ToListAsync();
         var publicMembers = await db.PublicMembers.AsNoTracking().Where(x => x.TenantId == tenantId).ToListAsync();
@@ -53,7 +53,7 @@ public static class DashboardEndpoints
 
         var openStatuses = new[] { ComplaintStatus.Approved, ComplaintStatus.Acknowledged, ComplaintStatus.Assigned, ComplaintStatus.InProgress, ComplaintStatus.WaitingOnResident, ComplaintStatus.Reopened };
         var resolved = filtered.Where(x => x.ResolvedAt.HasValue).ToList();
-        var activeMembers = await db.TenantMemberships.CountAsync(x => x.TenantId == tenantId && x.Status == MembershipStatus.Active);
+        var activeMembers = await SupportAccess.WithoutPlatformAdmins(db.TenantMemberships).CountAsync(x => x.TenantId == tenantId && x.Status == MembershipStatus.Active);
         var roleCount = await db.TenantRoles.CountAsync(x => x.TenantId == tenantId && x.IsActive);
         var activeStaff = await db.MembershipRoles.Where(x => x.Membership.TenantId == tenantId && x.Membership.Status == MembershipStatus.Active)
             .Select(x => x.MembershipId).Distinct().CountAsync();
@@ -93,7 +93,9 @@ public static class DashboardEndpoints
         var supervisors = viewer.CanApprove
             ? (await SupervisorReport.BuildAsync(db, tenantId, new DateTimeOffset(start), new DateTimeOffset(end), now, CancellationToken.None)).OrderByDescending(x => x.Assigned).Take(5).ToList()
             : [];
-        var awaitingApproval = viewer.CanApprove ? allRows.Count(x => x.Status == ComplaintStatus.Submitted) : 0;
+        var awaitingApproval = viewer.CanApprove
+            ? await db.Complaints.CountAsync(x => x.TenantId == tenantId && (x.Status == ComplaintStatus.Submitted || x.Status == ComplaintStatus.Acknowledged))
+            : 0;
         return Results.Ok(new
         {
             society = tenant.Name,

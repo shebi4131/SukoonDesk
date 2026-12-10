@@ -8,6 +8,8 @@ services:
     envVars:
       - key: ASPNETCORE_ENVIRONMENT
         value: Production
+      - key: SingleSociety__Slug
+        sync: false
       - key: Database__Provider
         value: Postgres
       - key: ConnectionStrings__Postgres

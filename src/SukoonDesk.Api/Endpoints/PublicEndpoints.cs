@@ -184,7 +184,7 @@ public static class PublicEndpoints
 
     private static IResult SignOut(HttpContext http)
     {
-        http.Response.Cookies.Delete(CookieName);
+        http.Response.Cookies.Delete(CookieName, new CookieOptions { HttpOnly = true, SameSite = SameSiteMode.Lax, Secure = http.Request.IsHttps });
         return Results.NoContent();
     }
 
@@ -389,7 +389,7 @@ public static class PublicEndpoints
     private static void SetCookie(HttpContext http, IDataProtectionProvider protection, PublicMember member)
     {
         var value = protection.CreateProtector("SukoonDesk.PublicMember.v1").Protect(member.Id.ToString());
-        http.Response.Cookies.Append(CookieName, value, new CookieOptions { HttpOnly = true, SameSite = SameSiteMode.Lax, Secure = http.Request.IsHttps, Expires = DateTimeOffset.UtcNow.AddDays(30), IsEssential = true });
+        http.Response.Cookies.Append(CookieName, value, new CookieOptions { HttpOnly = true, SameSite = SameSiteMode.Lax, Secure = http.Request.IsHttps || !http.RequestServices.GetRequiredService<IWebHostEnvironment>().IsDevelopment(), Expires = DateTimeOffset.UtcNow.AddDays(30), IsEssential = true });
     }
 
     private static object MemberPayload(PublicMember member, Tenant tenant) => new

@@ -47,6 +47,12 @@ export function ComplaintDetailPage() {
   const submitFeedback = useMutation({ mutationFn: () => api<void>(`/api/complaints/${id}/feedback`, { method: 'POST', body: JSON.stringify({ rating, comment: feedback }) }), onError, onSuccess: refresh })
   const updateComplaint = useMutation({ mutationFn: () => api<void>(`/api/complaints/${id}`, { method: 'PUT', body: JSON.stringify(editDraft) }), onError, onSuccess: async () => { setEditing(false); await refresh() } })
   const deleteComplaint = useMutation({ mutationFn: () => api<void>(`/api/complaints/${id}`, { method: 'DELETE' }), onSuccess: () => navigate('/app/complaints', { replace: true }), onError })
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const [editText, setEditText] = useState('')
+  const editComment = useMutation({
+    mutationFn: ({ commentId, body, isInternal }: { commentId: string; body: string; isInternal: boolean }) => api<void>(`/api/complaints/${id}/comments/${commentId}`, { method: 'PUT', body: JSON.stringify({ body: body.trim(), isInternal }) }),
+    onError, onSuccess: async () => { setEditingId(null); await refresh() },
+  })
   const deleteComment = useMutation({ mutationFn: (commentId: string) => api<void>(`/api/complaints/${id}/comments/${commentId}`, { method: 'DELETE' }), onError, onSuccess: refresh })
 
   const item = detail.data
@@ -105,10 +111,14 @@ export function ComplaintDetailPage() {
               <span className="comment-avatar">{initialsOf(entry.author)}</span>
               <div>
                 <header><strong>{entry.author}</strong>{entry.isInternal && <em>Internal note</em>}<time>{relativeTime(entry.createdAt)}</time>
-                  {canEditComments && <button className="comment-action" aria-label="Edit reply" onClick={() => { const body = window.prompt('Edit reply', entry.body); if (body?.trim()) api(`/api/complaints/${id}/comments/${entry.id}`, { method: 'PUT', body: JSON.stringify({ body, isInternal: entry.isInternal }) }).then(refresh) }}><Pencil /></button>}
+                  {canEditComments && editingId !== entry.id && <button className="comment-action" aria-label="Edit reply" title="Edit" onClick={() => { setEditingId(entry.id); setEditText(entry.body) }}><Pencil /></button>}
                   {canDeleteComments && <button className="comment-action danger" aria-label="Delete reply" onClick={async () => { if (await confirm({ title: 'Delete this reply?', message: 'The reply and its images will be permanently removed.', confirmLabel: 'Delete reply', danger: true })) deleteComment.mutate(entry.id) }}><Trash2 /></button>}
                 </header>
-                <p>{entry.body}</p>
+                {editingId === entry.id ? <div className="comment-edit">
+                  <textarea autoFocus rows={3} value={editText} onChange={e => setEditText(e.target.value)} aria-label="Edit reply"
+                    onKeyDown={e => { if (e.key === 'Escape') setEditingId(null); if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && editText.trim()) editComment.mutate({ commentId: entry.id, body: editText, isInternal: entry.isInternal }) }} />
+                  <div><small>Ctrl + Enter to save, Esc to cancel</small><button type="button" className="button button-ghost" onClick={() => setEditingId(null)}>Cancel</button><button type="button" className="button button-primary" disabled={!editText.trim() || editComment.isPending} onClick={() => editComment.mutate({ commentId: entry.id, body: editText, isInternal: entry.isInternal })}>{editComment.isPending ? 'Saving…' : 'Save'}</button></div>
+                </div> : <p>{entry.body}</p>}
                 {entry.attachments.length > 0 && <EvidenceGallery attachments={entry.attachments} />}
               </div>
             </article>)}

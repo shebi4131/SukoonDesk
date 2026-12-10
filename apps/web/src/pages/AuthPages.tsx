@@ -6,7 +6,7 @@ import { ArrowLeft, Check, Eye, EyeOff } from 'lucide-react'
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { useState } from 'react'
 import { Brand } from '../components/Brand'
-import { api, ApiError } from '../lib/api'
+import { api, ApiError, setSessionArea } from '../lib/api'
 import type { CurrentUser } from '../lib/types'
 import { useAuth } from '../auth/auth-context'
 
@@ -78,6 +78,7 @@ export function SignInPage() {
   const submit = async (values: SignInValues) => {
     setServerError('')
     try {
+      setSessionArea(platformMode ? 'platform' : 'society')
       await api<CurrentUser>('/api/auth/sign-in', { method: 'POST', body: JSON.stringify({ ...values, identifier: values.identifier.trim(), platformOnly: platformMode }) })
       const authenticatedUser = await api<CurrentUser>('/api/auth/me')
       completeSignIn(authenticatedUser)

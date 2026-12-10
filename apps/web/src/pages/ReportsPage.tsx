@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { SupervisorTable } from '../components/SupervisorTable'
 import type { SupervisorReportRow } from '../lib/types'
 import { BarChart3, CheckCircle2, Clock3, Download, Filter, Gauge, Star, TriangleAlert } from 'lucide-react'
-import { api } from '../lib/api'
+import { api, withArea } from '../lib/api'
 import type { ReportOverview } from '../lib/types'
 import { humanize, shortDate } from '../lib/format'
 
@@ -21,7 +21,7 @@ export function ReportsPage() {
   if (report.isLoading) return <div className="page-loading">Preparing performance report…</div>
   if (!data) return <div className="page-loading">Report data is unavailable.</div>
   return <>
-    <div className="page-heading"><div><p className="breadcrumb">Insights / Reports</p><h1>Service performance</h1><p>Filter operational outcomes, discover patterns, and export a management-ready PDF.</p></div><a className="button button-primary" href={`/api/reports/export.pdf?${queryString}`} download><Download size={17} /> Export PDF</a></div>
+    <div className="page-heading"><div><p className="breadcrumb">Insights / Reports</p><h1>Service performance</h1><p>Filter operational outcomes, discover patterns, and export a management-ready PDF.</p></div><a className="button button-primary" href={withArea(`/api/reports/export.pdf?${queryString}`)} download><Download size={17} /> Export PDF</a></div>
     <section className="dashboard-filter panel"><div><Filter size={17} /><strong>Report filters</strong></div><label>From<input type="date" value={filters.from} onChange={e => setFilters(x => ({ ...x, from: e.target.value }))} /></label><label>To<input type="date" value={filters.to} onChange={e => setFilters(x => ({ ...x, to: e.target.value }))} /></label><label>Status<select value={filters.status} onChange={e => setFilters(x => ({ ...x, status: e.target.value }))}><option value="">All statuses</option>{data.statuses.map(x => <option key={x}>{humanize(x)}</option>)}</select></label><label>Category<select value={filters.categoryId} onChange={e => setFilters(x => ({ ...x, categoryId: e.target.value }))}><option value="">All categories</option>{data.categories.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label><label>Priority<select value={filters.priority} onChange={e => setFilters(x => ({ ...x, priority: e.target.value }))}><option value="">All priorities</option>{data.priorities.map(x => <option key={x}>{x}</option>)}</select></label><label>Phase<select value={filters.phase} onChange={e => setFilters(x => ({ ...x, phase: e.target.value }))}><option value="">All phases</option>{data.phases.map(x => <option key={x}>{humanize(x)}</option>)}</select></label></section>
     <div className="report-metrics advanced"><article><BarChart3 /><span><small>Total complaints</small><strong>{data.totals.total}</strong></span></article><article><TriangleAlert /><span><small>Overdue</small><strong>{data.totals.overdue}</strong></span></article><article><Gauge /><span><small>SLA compliance</small><strong>{data.totals.slaCompliance}%</strong></span></article><article><Clock3 /><span><small>Avg. resolution</small><strong>{data.totals.averageResolutionHours}h</strong></span></article><article><Star /><span><small>Satisfaction</small><strong>{data.totals.satisfaction}/5</strong></span></article><article><CheckCircle2 /><span><small>Resolved</small><strong>{data.totals.resolved}</strong></span></article></div>
     <div className="reports-grid reports-advanced">

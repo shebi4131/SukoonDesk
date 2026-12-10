@@ -96,7 +96,7 @@ public static class InsightEndpoints
         var start = DateOnly.TryParse(from, out var fromDate) ? new DateTimeOffset(fromDate.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc)) : now.AddDays(-30);
         var end = DateOnly.TryParse(to, out var toDate) ? new DateTimeOffset(toDate.AddDays(1).ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc)) : now.AddDays(1);
         var tenant = await db.Tenants.AsNoTracking().SingleAsync(x => x.Id == tenantId);
-        var rows = await ComplaintRules.VisibleTo(db.Complaints.AsNoTracking().Where(x => x.TenantId == tenantId), viewer)
+        var rows = await ComplaintRules.ApprovedOnly(ComplaintRules.VisibleTo(db.Complaints.AsNoTracking().Where(x => x.TenantId == tenantId), viewer))
             .Include(x => x.Category).Include(x => x.CreatedByMembership).ThenInclude(x => x.User)
             .Include(x => x.AssignedToMembership).ThenInclude(x => x!.User).ToListAsync();
         var publicMembers = await db.PublicMembers.AsNoTracking().Where(x => x.TenantId == tenantId).ToListAsync();

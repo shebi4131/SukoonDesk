@@ -1,9 +1,10 @@
 import { useRef, useState } from 'react'
-import { NavLink, Outlet, useNavigate } from 'react-router-dom'
+import { Navigate, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { BarChart3, Bell, Building2, CheckCheck, ChevronDown, LayoutDashboard, LogOut, MapPinned, Menu, MessageSquareText, PanelLeftClose, PanelLeftOpen, Settings, Shield, Tags, UserRoundCog, Users, X } from 'lucide-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../auth/auth-context'
 import { Brand } from './Brand'
+import { SocietySwitcher } from './SocietySwitcher'
 import { api } from '../lib/api'
 import type { NotificationFeed } from '../lib/types'
 import { relativeTime } from '../lib/format'
@@ -23,6 +24,9 @@ const navigation = [
 
 export function AppShell() {
   const { user, hasPermission, signOut } = useAuth()
+  /** The platform console shows tenant administration only; society menus appear once a society is opened. */
+  const platformConsole = !!user?.isPlatformAdmin && !!user?.isPlatformWorkspace
+  const location = useLocation()
   const [menuOpen, setMenuOpen] = useState(false)
   const [profileOpen, setProfileOpen] = useState(false)
   const [notificationsOpen, setNotificationsOpen] = useState(false)
@@ -35,7 +39,7 @@ export function AppShell() {
   const queryClient = useQueryClient()
   const notifications = useQuery({ queryKey: ['notifications'], queryFn: () => api<NotificationFeed>('/api/notifications/'), refetchInterval: 30_000 })
   const markRead = useMutation({ mutationFn: (id: string) => api<void>(`/api/notifications/${id}/read`, { method: 'POST' }), onSuccess: () => queryClient.invalidateQueries({ queryKey: ['notifications'] }) })
-  const queue = useQuery({ queryKey: ['complaints', 'queue-count'], queryFn: () => api<{ total: number }>('/api/complaints/?status=Submitted&pageSize=1'), enabled: hasPermission('complaints.approve'), refetchInterval: 60_000 })
+  const queue = useQuery({ queryKey: ['complaints', 'queue-count'], queryFn: () => api<{ total: number }>('/api/complaints/?status=AwaitingApproval&pageSize=1'), enabled: hasPermission('complaints.approve') && !platformConsole, refetchInterval: 60_000 })
   const readAll = useMutation({ mutationFn: () => api<void>('/api/notifications/read-all', { method: 'POST' }), onSuccess: () => queryClient.invalidateQueries({ queryKey: ['notifications'] }) })
 
   const logout = async () => {
@@ -47,6 +51,8 @@ export function AppShell() {
     return !value
   })
 
+  if (platformConsole && !location.pathname.startsWith('/app/platform') && location.pathname !== '/app/profile') return <Navigate to="/app/platform" replace />
+
   return (
     <div className={`app-frame ${collapsed ? 'sidebar-collapsed' : ''}`}>
       <aside className={`sidebar ${menuOpen ? 'is-open' : ''}`}>
@@ -55,21 +61,17 @@ export function AppShell() {
           <button className="icon-button sidebar-close" onClick={() => setMenuOpen(false)} aria-label="Close menu"><X size={20} /></button>
         </div>
         <button className="sidebar-collapse" onClick={toggleCollapsed} aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}>{collapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}</button>
-        <div className="society-switcher">
-          <span className="society-avatar">{user?.tenant.name.charAt(0)}</span>
-          <span><small>Current society</small><strong>{user?.tenant.name}</strong></span>
-          <ChevronDown size={16} />
-        </div>
+        <SocietySwitcher />
         <nav className="side-nav" aria-label="Main navigation">
-          <p>Workspace</p>
+          {!platformConsole && <><p>Workspace</p>
           {navigation.filter(item => item.permission === 'complaints.view_own'
             ? hasPermission('complaints.view_own') || hasPermission('complaints.view_all')
             : hasPermission(item.permission)).map(({ icon: Icon, ...item }) => (
             <NavLink key={item.to} to={item.to} end={item.end} onClick={() => setMenuOpen(false)}>
               <Icon size={19} /><span>{item.label}</span>{item.to === '/app/complaints' && !!queue.data?.total && <b className="nav-badge" title={`${queue.data.total} awaiting approval`}>{queue.data.total}</b>}
             </NavLink>
-          ))}
-          {user?.isPlatformAdmin && <><p>Platform</p><NavLink to="/app/platform" onClick={() => setMenuOpen(false)}><Building2 size={19} /><span>Tenant administration</span></NavLink></>}
+          ))}</>}
+          {platformConsole && <><p>Platform</p><NavLink to="/app/platform" onClick={() => setMenuOpen(false)}><Building2 size={19} /><span>Tenant administration</span></NavLink></>}
         </nav>
         <button className="sidebar-signout" onClick={logout} title="Sign out"><LogOut size={18} /><span>Sign out</span></button>
       </aside>

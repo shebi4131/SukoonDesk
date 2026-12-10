@@ -40,6 +40,13 @@ public static class ComplaintRules
         [ComplaintStatus.Reopened] = [ComplaintStatus.Assigned, ComplaintStatus.InProgress, ComplaintStatus.Resolved]
     };
 
+    /// <summary>Complaints an administrator has approved. Everything else lives only in the approval queue.</summary>
+    public static IQueryable<Complaint> ApprovedOnly(IQueryable<Complaint> q)
+    {
+        var hidden = ModerationStatuses;
+        return q.Where(c => !hidden.Contains(c.Status));
+    }
+
     public static bool IsVisible(Complaint c, ComplaintViewer v) =>
         c.CreatedByMembershipId == v.MembershipId || v.CanApprove ||
         (!ModerationStatuses.Contains(c.Status) && (v.CanViewAll || c.AssignedToMembershipId == v.MembershipId));

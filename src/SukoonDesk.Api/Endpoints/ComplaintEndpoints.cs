@@ -38,7 +38,11 @@ public static class ComplaintEndpoints
         var (tenantId, membershipId) = Context(principal);
         var viewer = await ComplaintViewerFactory.ForStaffAsync(db, membershipId);
         var query = ComplaintRules.VisibleTo(db.Complaints.AsNoTracking().Where(x => x.TenantId == tenantId), viewer);
-        if (Enum.TryParse<ComplaintStatus>(status, true, out var parsedStatus)) query = query.Where(x => x.Status == parsedStatus);
+        // Unapproved complaints appear only when their status is asked for, as the approval queue does.
+        if (string.Equals(status, "AwaitingApproval", StringComparison.OrdinalIgnoreCase))
+            query = query.Where(x => x.Status == ComplaintStatus.Submitted || x.Status == ComplaintStatus.Acknowledged);
+        else if (Enum.TryParse<ComplaintStatus>(status, true, out var parsedStatus)) query = query.Where(x => x.Status == parsedStatus);
+        else query = ComplaintRules.ApprovedOnly(query);
         if (categoryId.HasValue) query = query.Where(x => x.CategoryId == categoryId);
         if (assigneeId.HasValue) query = query.Where(x => x.AssignedToMembershipId == assigneeId);
         if (blockId.HasValue) query = query.Where(x => x.BlockId == blockId);

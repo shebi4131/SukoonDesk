@@ -1,3 +1,4 @@
+using SukoonDesk.Api.Security;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text.RegularExpressions;
@@ -150,8 +151,10 @@ public static partial class AuthEndpoints
         AppDbContext db,
         UserManager<ApplicationUser> userManager,
         SignInManager<ApplicationUser> signInManager,
-        IConfiguration configuration)
+        IConfiguration configuration,
+        HttpContext http)
     {
+        SessionArea.Use(http, request.PlatformOnly ? SessionArea.Platform : SessionArea.Society);
         var identifier = request.Identifier?.Trim() ?? request.Email?.Trim() ?? string.Empty;
         ApplicationUser? user = null;
         if (new System.ComponentModel.DataAnnotations.EmailAddressAttribute().IsValid(identifier))
@@ -311,7 +314,7 @@ public static partial class AuthEndpoints
         return Results.Ok(await BuildCurrentUserAsync(db, userId, tenantId, configuration));
     }
 
-    private static async Task SignInForTenantAsync(
+    internal static async Task SignInForTenantAsync(
         SignInManager<ApplicationUser> signInManager,
         ApplicationUser user,
         Tenant tenant,
@@ -328,7 +331,7 @@ public static partial class AuthEndpoints
         await signInManager.SignInWithClaimsAsync(user, persistent, claims);
     }
 
-    private static async Task<object> BuildCurrentUserAsync(AppDbContext db, Guid userId, Guid tenantId, IConfiguration configuration)
+    internal static async Task<object> BuildCurrentUserAsync(AppDbContext db, Guid userId, Guid tenantId, IConfiguration configuration)
     {
         var membership = await db.TenantMemberships
             .Include(x => x.User)
@@ -353,6 +356,7 @@ public static partial class AuthEndpoints
             membership.User.MustChangePassword,
             isPlatformAdmin = await PlatformAdminEndpoints.IsPlatformAdminAsync(new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, membership.UserId.ToString())])), db, configuration),
             tenant = new { membership.TenantId, membership.Tenant.Name, membership.Tenant.Slug },
+            isPlatformWorkspace = membership.Tenant.Slug == (configuration["PlatformAdmin:Seed:SocietySlug"]?.Trim().ToLowerInvariant() ?? "sukoondesk-admin"),
             roles,
             permissions
         };
