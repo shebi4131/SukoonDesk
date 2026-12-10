@@ -8,6 +8,8 @@ public sealed class ApplicationUser : IdentityUser<Guid>
     public bool IsActive { get; set; } = true;
     public bool MustChangePassword { get; set; }
     public bool IsPlatformAdmin { get; set; }
+    /// <summary>13-digit CNIC without dashes. Required for staff, who can sign in with it instead of an email.</summary>
+    public string? Cnic { get; set; }
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
 }
 

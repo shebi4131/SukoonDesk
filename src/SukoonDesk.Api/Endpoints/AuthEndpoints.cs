@@ -156,24 +156,8 @@ public static partial class AuthEndpoints
     {
         SessionArea.Use(http, request.PlatformOnly ? SessionArea.Platform : SessionArea.Society);
         var identifier = request.Identifier?.Trim() ?? request.Email?.Trim() ?? string.Empty;
-        ApplicationUser? user = null;
-        if (new System.ComponentModel.DataAnnotations.EmailAddressAttribute().IsValid(identifier))
-        {
-            user = await userManager.FindByEmailAsync(identifier);
-            if (user is null)
-            {
-                var publicUserId = await db.PublicMembers.Where(x => x.Email.ToLower() == identifier.ToLower())
-                    .Select(x => x.Membership.UserId).FirstOrDefaultAsync();
-                if (publicUserId != Guid.Empty) user = await userManager.FindByIdAsync(publicUserId.ToString());
-            }
-        }
-        else
-        {
-            var cnic = Regex.Replace(identifier, "[^0-9]", string.Empty);
-            var publicUserId = await db.PublicMembers.Where(x => x.Cnic == cnic)
-                .Select(x => x.Membership.UserId).FirstOrDefaultAsync();
-            if (publicUserId != Guid.Empty) user = await userManager.FindByIdAsync(publicUserId.ToString());
-        }
+        var userId = await StaffIdentity.FindUserIdAsync(db, identifier);
+        var user = userId is null ? null : await userManager.FindByIdAsync(userId.Value.ToString());
         if (user is null || !user.IsActive || !await userManager.CheckPasswordAsync(user, request.Password))
             return Results.Unauthorized();
 

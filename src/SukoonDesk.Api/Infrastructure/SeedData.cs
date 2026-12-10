@@ -55,16 +55,31 @@ public static class SeedData
         "After work is marked Completed, confirm within 24 hours or the complaint closes automatically."
     ];
 
+    /// <summary>Urdu wording of <see cref="DefaultComplaintPolicy"/>, line for line, shown above the English.</summary>
+    public static readonly string[] DefaultComplaintPolicyUrdu =
+    [
+        "شکایات صرف سوسائٹی کی خدمات، دیکھ بھال یا سہولیات سے متعلق ہونی چاہئیں۔",
+        "احترام سے بات کریں۔ گالی گلوچ، دھمکی آمیز، فحش یا نفرت انگیز زبان، تصاویر، آڈیو یا ویڈیو کی اجازت نہیں۔",
+        "دوسرے رہائشیوں یا عملے کا نام لے کر انہیں رسوا نہ کریں، اور نہ ہی ان کی ذاتی معلومات یا تصاویر شیئر کریں۔",
+        "ہر شکایت میں صرف ایک مسئلہ درج کریں، اور کسی کھلی شکایت کو دوبارہ درج نہ کریں۔",
+        "درست تفصیلات دیں؛ جھوٹی یا گمراہ کن شکایات کی اجازت نہیں۔",
+        "ثبوت: زیادہ سے زیادہ ۳ تصاویر، ایک منٹ تک کا ایک وائس نوٹ، اور ۳۰ سیکنڈ تک کی ایک ویڈیو۔",
+        "ہر شکایت کسی کے سپرد کرنے سے پہلے سوسائٹی انتظامیہ اس کا جائزہ لیتی ہے۔",
+        "ان قواعد کی خلاف ورزی کرنے والی شکایات مسترد کر دی جائیں گی، اور اکاؤنٹ ۷ دن کے لیے معطل کیا جا سکتا ہے۔",
+        "کام مکمل ہونے کی اطلاع کے بعد ۲۴ گھنٹوں کے اندر تصدیق کریں، ورنہ شکایت خود بخود بند ہو جائے گی۔"
+    ];
+
     public static AppSetting[] CreateComplaintSettings(Guid tenantId) =>
     [
         new() { TenantId = tenantId, Key = "complaints.policy", Value = string.Join('\n', DefaultComplaintPolicy), IsPublic = true, Description = "Complaint policy rules, one per line" },
+        new() { TenantId = tenantId, Key = "complaints.policyUrdu", Value = string.Join('\n', DefaultComplaintPolicyUrdu), IsPublic = true, Description = "Complaint policy rules in Urdu, one per line, in the same order as the English rules" },
         new() { TenantId = tenantId, Key = "complaints.autoCloseHours", Value = "24", Description = "Hours after completion before a complaint closes automatically" }
     ];
 
     public static async Task EnsureTenantComplaintSettingsAsync(AppDbContext db)
     {
         var tenants = await db.Tenants.Select(x => x.Id).ToListAsync();
-        var existing = await db.AppSettings.Where(x => x.TenantId != null && (x.Key == "complaints.policy" || x.Key == "complaints.autoCloseHours"))
+        var existing = await db.AppSettings.Where(x => x.TenantId != null && (x.Key == "complaints.policy" || x.Key == "complaints.policyUrdu" || x.Key == "complaints.autoCloseHours"))
             .Select(x => new { x.TenantId, x.Key }).ToListAsync();
         foreach (var tenantId in tenants)
             db.AppSettings.AddRange(CreateComplaintSettings(tenantId).Where(s => !existing.Any(e => e.TenantId == tenantId && e.Key == s.Key)));

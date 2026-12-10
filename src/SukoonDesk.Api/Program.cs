@@ -33,7 +33,8 @@ builder.Services.AddDataProtection()
 builder.Services
     .AddIdentity<ApplicationUser, IdentityRole<Guid>>(options =>
     {
-        options.User.RequireUniqueEmail = true;
+        // Staff may have no email (they sign in with their CNIC); every place that sets an email checks it is unused.
+        options.User.RequireUniqueEmail = false;
         options.Password.RequiredLength = 8;
         options.Password.RequireDigit = true;
         options.Password.RequireUppercase = true;

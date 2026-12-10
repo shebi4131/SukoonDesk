@@ -360,7 +360,7 @@ export function PublicComplaintPage() {
               <div className="span-2 rp-media"><span className="rp-media-label">Photos and video <small>Up to 3 photos and one video of 30 seconds</small></span><EvidencePicker images={evidence.images} video={evidence.video} onChange={setEvidence} maxImages={3} maxVideoSeconds={30} /></div>
               <div className="span-2 rp-media"><span className="rp-media-label">Voice note <small>Up to 1 minute</small></span><VoiceRecorder maxSeconds={60} value={voice} onChange={setVoice} /></div>
             </fieldset>
-            <div className="rp-policy"><ComplaintPolicy rules={singleSociety.policy} /><label className="rp-check strong"><input type="checkbox" checked={policyAccepted} onChange={e => setPolicyAccepted(e.target.checked)} /><span>My complaint follows these rules.</span></label></div>
+            <div className="rp-policy"><ComplaintPolicy rules={singleSociety.policy} urdu={singleSociety.policyUrdu} /><label className="rp-check strong"><input type="checkbox" checked={policyAccepted} onChange={e => setPolicyAccepted(e.target.checked)} /><span>My complaint follows these rules.</span></label></div>
             <button className="button button-primary rp-submit" disabled={busy}>{busy ? 'Sending complaint…' : 'Send complaint'}</button>
           </form>}
         </section>}

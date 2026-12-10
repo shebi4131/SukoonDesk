@@ -1,3 +1,4 @@
+import { ComplaintPolicy } from '../components/ComplaintPolicy'
 import { Link } from 'react-router-dom'
 import { Check } from 'lucide-react'
 import { Brand } from '../components/Brand'
@@ -39,11 +40,7 @@ export function SocietyLanding() {
           </li>)}
         </ol>
       </section>
-      {society.policy.length > 0 && <section className="society-policy">
-        <h2>Complaint rules</h2>
-        <p>Complaints that break these rules are declined. Serious or repeated violations suspend the account for one week.</p>
-        <ul>{society.policy.map(rule => <li key={rule}>{rule}</li>)}</ul>
-      </section>}
+      {society.policy.length > 0 && <div className="society-policy"><ComplaintPolicy rules={society.policy} urdu={society.policyUrdu} tone="dark" /></div>}
     </main>
     <footer className="society-footer"><span>© {society.name}</span><span><Link to="/terms">Terms</Link><Link to="/privacy">Privacy</Link></span></footer>
   </div>

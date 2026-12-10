@@ -620,7 +620,8 @@ function localizeElement(root: ParentNode, language: LanguageCode) {
   let node = walker.nextNode()
   while (node) {
     const parent = node.parentElement
-    if (parent && !['SCRIPT', 'STYLE', 'CODE', 'PRE'].includes(parent.tagName)) {
+    // translate="no" marks text that is already shown in both languages, such as the bilingual complaint rules.
+    if (parent && !['SCRIPT', 'STYLE', 'CODE', 'PRE'].includes(parent.tagName) && !parent.closest('[translate="no"]')) {
       const current = node.nodeValue ?? ''
       const translated = translateValue(current, language)
       if (translated !== current) node.nodeValue = translated

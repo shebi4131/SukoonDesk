@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { api } from './api'
 
-export type SocietyConfig = { singleSocietySlug: string | null; societyName: string | null; complaintPolicy: string[] }
+export type SocietyConfig = { singleSocietySlug: string | null; societyName: string | null; complaintPolicy: string[]; complaintPolicyUrdu?: string[] }
 
 const cacheKey = 'sukoondesk.societyConfig'
 
@@ -27,6 +27,7 @@ export function useSociety(tenantSlug?: string) {
     isSingleSociety: !!data?.singleSocietySlug,
     name: data?.societyName ?? 'SukoonDesk',
     policy: data?.complaintPolicy ?? [],
+    policyUrdu: data?.complaintPolicyUrdu ?? [],
     isLoading: query.isLoading,
   }
 }

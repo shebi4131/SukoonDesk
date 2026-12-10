@@ -45,13 +45,9 @@
 .society-journey small{display:block;margin-top:2px;color:var(--slate-500);font-size:13px;line-height:1.45}
 .society-journey li.current strong{color:var(--primary)}
 .society-policy{margin:0 0 64px;padding:32px 36px;border-radius:20px;background:#0f3f4d;color:#e6f2f4}
-.society-policy h2{margin:0;color:#fff;font-size:22px}
-.society-policy>p{margin:8px 0 18px;color:#b7d5dc;max-width:62ch}
-.society-policy ul{margin:0;padding-left:20px;columns:2;column-gap:40px}
-.society-policy li{break-inside:avoid;margin:0 0 10px;line-height:1.55}
 .society-footer{display:flex;justify-content:space-between;gap:12px;width:min(1120px,100% - 40px);margin:0 auto;padding:22px 0;border-top:1px solid #dbe7ea;color:var(--slate-500);font-size:13px}
 .society-footer span:last-child{display:flex;gap:16px}.society-footer a{color:inherit}
-@media(max-width:860px){.society-hero{grid-template-columns:1fr;gap:36px;padding-top:24px}.society-policy ul{columns:1}.society-policy{padding:26px 22px}}
+@media(max-width:860px){.society-hero{grid-template-columns:1fr;gap:36px;padding-top:24px}.society-policy{padding:26px 22px}}
 
 /* Tabs and toolbars */
 .segmented-tabs{display:inline-flex;gap:4px;padding:4px;margin:0 0 18px;border-radius:12px;background:#e8eff2}
@@ -97,10 +93,6 @@
 .evidence-add small{color:var(--slate-500);font-weight:500}
 .evidence-add input{position:absolute;width:1px;height:1px;opacity:0}
 .evidence-add:focus-within{outline:2px solid var(--primary);outline-offset:2px}
-.complaint-policy{padding:16px 18px;border-radius:12px;background:#f1f7f9;border:1px solid #d6e7ec;font-size:13.5px}
-.complaint-policy strong{display:block;margin-bottom:6px}
-.complaint-policy ul{margin:0;padding-left:18px;line-height:1.6;color:var(--slate-700)}
-.complaint-policy p{margin:8px 0 0;color:var(--slate-500);font-size:12.5px}
 .policy-accept{display:flex;gap:10px;align-items:flex-start;font-weight:600}
 .policy-accept input{margin-top:3px;width:auto}
 .block-prompt{display:grid;gap:12px;padding:18px;border-radius:14px;border:1px solid #fcd9a6;background:#fffaf0}
@@ -413,3 +405,23 @@ button.society-switcher:focus-visible{outline:2px solid #7fd1e0;outline-offset:2
 .society-menu button span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .society-menu button small{display:block;font-size:12px;font-weight:400;color:var(--slate-500);overflow:hidden;text-overflow:ellipsis}
 .society-menu-note{display:block;padding:8px 10px;font-size:13px;color:var(--slate-500)}.society-menu-note.error{color:#b91c1c}
+
+/* Complaint rules: Urdu in Nastaliq first, English beneath */
+.complaint-policy{--cp-bg:#f6f9fa;--cp-line:#dbe8ec;--cp-ur:#0f2f3a;--cp-en:var(--slate-500);padding:22px 24px;border-radius:16px;background:var(--cp-bg);border:1px solid var(--cp-line)}
+.complaint-policy.cp-dark{--cp-bg:transparent;--cp-line:rgba(255,255,255,.14);--cp-ur:#fff;--cp-en:#a9cbd3;padding:0;border:0}
+.complaint-policy header{display:flex;align-items:baseline;justify-content:space-between;gap:16px;padding-bottom:12px;border-bottom:1px solid var(--cp-line)}
+.complaint-policy h2{margin:0}
+.cp-ur{margin:0;font-family:'Noto Nastaliq Urdu','Jameel Noori Nastaleeq',serif;font-size:17px;line-height:2.15;color:var(--cp-ur);text-align:right}
+.cp-en{margin:0;font-size:13.5px;line-height:1.55;color:var(--cp-en)}
+.complaint-policy header .cp-ur{font-size:22px;font-weight:600;line-height:1.9;order:2}
+.complaint-policy header .cp-en{font-weight:600;font-size:13px;letter-spacing:.01em;order:1}
+.cp-list{list-style:none;margin:0;padding:0}
+.cp-list li{padding:12px 0;border-bottom:1px solid var(--cp-line)}
+.cp-list li .cp-en{margin-top:8px}
+.cp-list.cp-only-ur{margin-bottom:8px}
+.complaint-policy footer{padding-top:12px}
+.complaint-policy footer .cp-ur{font-size:15px}.complaint-policy footer .cp-en{font-size:12.5px}
+.cp-dark .cp-list{display:grid;grid-template-columns:1fr 1fr;column-gap:40px;direction:rtl}
+.cp-en{direction:ltr;text-align:left}
+@media(max-width:860px){.cp-dark .cp-list{grid-template-columns:1fr}}
+@media(max-width:480px){.complaint-policy{padding:18px 16px}.cp-ur{font-size:16px}}

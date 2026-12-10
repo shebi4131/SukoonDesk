@@ -32,6 +32,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
+        builder.Entity<ApplicationUser>().Property(x => x.Cnic).HasMaxLength(13);
+        builder.Entity<ApplicationUser>().HasIndex(x => x.Cnic).IsUnique();
         builder.Entity<Tenant>().HasIndex(x => x.Slug).IsUnique();
         builder.Entity<Tenant>().Property(x => x.Name).HasMaxLength(160);
         builder.Entity<Tenant>().Property(x => x.Slug).HasMaxLength(80);

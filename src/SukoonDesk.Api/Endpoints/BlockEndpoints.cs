@@ -153,7 +153,7 @@ public static class BlockEndpoints
         };
 }
 
-public sealed record PublicConfigResult(string? SingleSocietySlug, string? SocietyName, string[] ComplaintPolicy);
+public sealed record PublicConfigResult(string? SingleSocietySlug, string? SocietyName, string[] ComplaintPolicy, string[] ComplaintPolicyUrdu);
 
 public static class PublicConfig
 {
@@ -163,10 +163,12 @@ public static class PublicConfig
         if (string.IsNullOrEmpty(single)) single = null;
         var slug = single ?? tenantSlug?.Trim().ToLowerInvariant();
         var tenant = slug is null ? null : await db.Tenants.AsNoTracking().Where(x => x.Slug == slug && x.IsActive).Select(x => new { x.Id, x.Name }).SingleOrDefaultAsync();
-        var policy = tenant is null ? null : await db.AppSettings.AsNoTracking().Where(x => x.TenantId == tenant.Id && x.Key == "complaints.policy").Select(x => x.Value).SingleOrDefaultAsync();
-        var rules = (policy ?? (tenant is null ? string.Empty : string.Join('\n', SeedData.DefaultComplaintPolicy)))
-            .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        return new(single, tenant?.Name, rules);
+        var settings = tenant is null ? [] : await db.AppSettings.AsNoTracking()
+            .Where(x => x.TenantId == tenant.Id && (x.Key == "complaints.policy" || x.Key == "complaints.policyUrdu")).ToListAsync();
+        string[] Lines(string key, string[] fallback) =>
+            (settings.SingleOrDefault(x => x.Key == key)?.Value ?? (tenant is null ? string.Empty : string.Join('\n', fallback)))
+                .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        return new(single, tenant?.Name, Lines("complaints.policy", SeedData.DefaultComplaintPolicy), Lines("complaints.policyUrdu", SeedData.DefaultComplaintPolicyUrdu));
     }
 
     public static IEndpointRouteBuilder MapPublicConfig(this IEndpointRouteBuilder app)

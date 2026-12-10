@@ -193,6 +193,8 @@ public static class SchemaUpgrade
         await EnsureColumnAsync(db, connection, "Complaints", "PolicyAcceptedAt", "TEXT NULL");
         await EnsureColumnAsync(db, connection, "TenantMemberships", "SuspendedUntil", "TEXT NULL");
         await EnsureColumnAsync(db, connection, "TenantMemberships", "SuspensionReason", "TEXT NOT NULL DEFAULT ''");
+        await EnsureColumnAsync(db, connection, "AspNetUsers", "Cnic", "TEXT NULL");
+        await db.Database.ExecuteSqlRawAsync("CREATE UNIQUE INDEX IF NOT EXISTS IX_AspNetUsers_Cnic ON AspNetUsers (Cnic);");
         await db.Database.ExecuteSqlRawAsync("UPDATE TenantRoles SET CanReceiveAssignments = 1 WHERE Name IN ('Society Administrator','Manager','Supervisor');");
         await SeedDefaultProjectsAsync(db);
         await SeedDefaultCategoriesAsync(db);

@@ -79,5 +79,8 @@ public class BlockTests
         Assert.Null(multi.SingleSocietySlug);
         Assert.Empty(multi.ComplaintPolicy);
         Assert.Equal(9, (await PublicConfig.BuildAsync(t.Db, new ConfigurationBuilder().Build(), "fechs")).ComplaintPolicy.Length);
+        var bilingual = await PublicConfig.BuildAsync(t.Db, new ConfigurationBuilder().Build(), "fechs");
+        Assert.Equal(bilingual.ComplaintPolicy.Length, bilingual.ComplaintPolicyUrdu.Length);
+        Assert.Equal(SukoonDesk.Api.Infrastructure.SeedData.DefaultComplaintPolicy.Length, SukoonDesk.Api.Infrastructure.SeedData.DefaultComplaintPolicyUrdu.Length);
     }
 }

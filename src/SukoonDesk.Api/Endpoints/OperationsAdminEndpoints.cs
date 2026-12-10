@@ -82,7 +82,7 @@ public static class OperationsAdminEndpoints
         {
             x.Id, x.UserId, x.User.DisplayName,
             email = db.PublicMembers.Where(p => p.MembershipId == x.Id).Select(p => p.Email).FirstOrDefault() ?? x.User.Email,
-            cnic = db.PublicMembers.Where(p => p.MembershipId == x.Id).Select(p => p.Cnic).FirstOrDefault(),
+            cnic = db.PublicMembers.Where(p => p.MembershipId == x.Id).Select(p => p.Cnic).FirstOrDefault() ?? x.User.Cnic,
             phoneNumber = db.PublicMembers.Where(p => p.MembershipId == x.Id).Select(p => p.Phone).FirstOrDefault() ?? x.User.PhoneNumber,
             whatsAppNumber = db.PublicMembers.Where(p => p.MembershipId == x.Id).Select(p => p.WhatsAppNumber).FirstOrDefault(),
             x.UnitLabel, x.Status, x.JoinedAt,
@@ -126,11 +126,14 @@ public static class OperationsAdminEndpoints
         CancellationToken cancellationToken)
     {
         var (tenantId, _) = ComplaintEndpoints.Context(principal);
-        if (string.IsNullOrWhiteSpace(request.FullName) || string.IsNullOrWhiteSpace(request.Email))
-            return Results.ValidationProblem(new Dictionary<string, string[]> { ["staff"] = ["Full name and email are required."] });
-        if (!new System.ComponentModel.DataAnnotations.EmailAddressAttribute().IsValid(request.Email))
-            return Results.ValidationProblem(new Dictionary<string, string[]> { ["email"] = ["Enter a valid email address."] });
-        if (!emailSender.IsConfigured) return Results.Problem("Configure SMTP before registering staff so login details can be delivered.", statusCode: StatusCodes.Status503ServiceUnavailable);
+        if (string.IsNullOrWhiteSpace(request.FullName))
+            return Results.ValidationProblem(new Dictionary<string, string[]> { ["fullName"] = ["Full name is required."] });
+        var cnic = StaffIdentity.NormalizeCnic(request.Cnic);
+        if (cnic is null)
+            return Results.ValidationProblem(new Dictionary<string, string[]> { ["cnic"] = ["Enter the 13-digit CNIC, for example 35202-1234567-1."] });
+        var email = string.IsNullOrWhiteSpace(request.Email) ? null : request.Email.Trim().ToLowerInvariant();
+        if (email is not null && !new System.ComponentModel.DataAnnotations.EmailAddressAttribute().IsValid(email))
+            return Results.ValidationProblem(new Dictionary<string, string[]> { ["email"] = ["Enter a valid email address, or leave it empty."] });
 
         var roleIds = await db.TenantRoles.Where(x => x.TenantId == tenantId && x.IsActive && request.RoleIds.Contains(x.Id)).Select(x => x.Id).ToListAsync(cancellationToken);
         if (roleIds.Count == 0) return Results.ValidationProblem(new Dictionary<string, string[]> { ["roleIds"] = ["Select at least one active role."] });
@@ -138,8 +141,15 @@ public static class OperationsAdminEndpoints
         var staffCount = await SupportAccess.WithoutPlatformAdmins(db.TenantMemberships).CountAsync(x => x.TenantId == tenantId && x.Status != MembershipStatus.Deleted && !db.PublicMembers.Any(publicMember => publicMember.MembershipId == x.Id), cancellationToken);
         if (staffCount >= tenant.StaffLimit)
             return Results.Problem("This society has reached its staff allowance. Ask the SukoonDesk administrator to update the subscription.", statusCode: StatusCodes.Status403Forbidden);
-        var email = request.Email.Trim().ToLowerInvariant();
-        var user = await userManager.FindByEmailAsync(email);
+        // The same person may already have an account (as a resident, or in another society): match it by CNIC or email.
+        var byCnic = await StaffIdentity.FindUserIdAsync(db, cnic, cancellationToken);
+        var byEmail = email is null ? null : await StaffIdentity.FindUserIdAsync(db, email, cancellationToken);
+        if (byCnic is not null && byEmail is not null && byCnic != byEmail)
+            return Results.Conflict(new { message = "This CNIC and this email belong to two different accounts. Check both and try again." });
+        var existingId = byCnic ?? byEmail;
+        var user = existingId is null ? null : await userManager.FindByIdAsync(existingId.Value.ToString());
+        if (user?.Cnic is not null && user.Cnic != cnic)
+            return Results.Conflict(new { message = "This email already belongs to someone with a different CNIC." });
         var previousMembership = user is null ? null : await db.TenantMemberships.SingleOrDefaultAsync(x => x.TenantId == tenantId && x.UserId == user.Id, cancellationToken);
         if (previousMembership is not null && previousMembership.Status != MembershipStatus.Deleted)
             return Results.Conflict(new { message = "This person already belongs to the society. Open their access drawer to change roles." });
@@ -148,7 +158,7 @@ public static class OperationsAdminEndpoints
         var temporaryPassword = GenerateStaffPassword(tenant.Name);
         if (user is null)
         {
-            user = new ApplicationUser { UserName = email, Email = email, DisplayName = request.FullName.Trim(), PhoneNumber = request.PhoneNumber?.Trim(), EmailConfirmed = true, MustChangePassword = true };
+            user = new ApplicationUser { UserName = email ?? cnic, Email = email, Cnic = cnic, DisplayName = request.FullName.Trim(), PhoneNumber = request.PhoneNumber?.Trim(), EmailConfirmed = true, MustChangePassword = true };
             var created = await userManager.CreateAsync(user, temporaryPassword);
             if (!created.Succeeded)
             {
@@ -159,7 +169,9 @@ public static class OperationsAdminEndpoints
         else
         {
             user.DisplayName = request.FullName.Trim();
-            user.PhoneNumber = request.PhoneNumber?.Trim();
+            user.Cnic = cnic;
+            if (user.Email is null && email is not null) { user.Email = email; user.UserName = email; }
+            if (!string.IsNullOrWhiteSpace(request.PhoneNumber)) user.PhoneNumber = request.PhoneNumber.Trim();
             user.IsActive = true;
             user.MustChangePassword = true;
             var updated = await userManager.UpdateAsync(user);
@@ -188,22 +200,22 @@ public static class OperationsAdminEndpoints
         catch (DbUpdateException)
         {
             await transaction.RollbackAsync(cancellationToken);
-            return Results.Conflict(new { message = "This email already has a society membership. Refresh the people list and update its roles instead." });
+            return Results.Conflict(new { message = "This CNIC or email is already registered. Refresh the people list and update its roles instead." });
         }
 
-        var safeName = System.Net.WebUtility.HtmlEncode(user.DisplayName);
-        var safeSociety = System.Net.WebUtility.HtmlEncode(tenant.Name);
-        try
+        var sendTo = user.Email;
+        var emailed = false;
+        if (sendTo is not null && emailSender.IsConfigured)
         {
-            await emailSender.SendAsync(email, $"Your {tenant.Name} staff access on SukoonDesk", StaffCredentialsEmail(safeName, safeSociety, tenant.Slug, email, temporaryPassword), cancellationToken);
-        }
-        catch
-        {
-            await transaction.RollbackAsync(cancellationToken);
-            return Results.Problem("The staff invitation email could not be delivered, so the registration was not saved.", statusCode: StatusCodes.Status503ServiceUnavailable);
+            try
+            {
+                await emailSender.SendAsync(sendTo, $"Your {tenant.Name} staff access on SukoonDesk", StaffCredentialsEmail(System.Net.WebUtility.HtmlEncode(user.DisplayName), System.Net.WebUtility.HtmlEncode(tenant.Name), tenant.Slug, sendTo, temporaryPassword), cancellationToken);
+                emailed = true;
+            }
+            catch (Exception) { /* the administrator still gets the credentials to share another way */ }
         }
         await transaction.CommitAsync(cancellationToken);
-        return Results.Created($"/api/members/{membership.Id}", new { membership.Id, message = "Staff member registered and credentials emailed.", fullName = user.DisplayName, email, phoneNumber = user.PhoneNumber, societyName = tenant.Name, societySlug = tenant.Slug, temporaryPassword });
+        return Results.Created($"/api/members/{membership.Id}", new { membership.Id, message = emailed ? "Staff member registered and credentials emailed." : "Staff member registered. Share the sign-in details below.", emailed, fullName = user.DisplayName, email = user.Email, cnic, phoneNumber = user.PhoneNumber, societyName = tenant.Name, societySlug = tenant.Slug, temporaryPassword });
     }
 
     private static async Task<IResult> EmailStaffCredentialsAsync(Guid id, StaffCredentialsEmailRequest request, ClaimsPrincipal principal, AppDbContext db, IEmailSender emailSender, CancellationToken cancellationToken)
@@ -213,6 +225,7 @@ public static class OperationsAdminEndpoints
         var member = await db.TenantMemberships.Include(x => x.User).Include(x => x.Tenant).SingleOrDefaultAsync(x => x.Id == id && x.TenantId == tenantId, cancellationToken);
         if (member is null) return Results.NotFound();
         if (string.IsNullOrWhiteSpace(request.TemporaryPassword)) return Results.BadRequest(new { message = "Temporary password is required." });
+        if (string.IsNullOrWhiteSpace(member.User.Email)) return Results.BadRequest(new { message = "This staff member has no email address. Share the details by WhatsApp or copy them instead." });
         await emailSender.SendAsync(member.User.Email!, $"Your {member.Tenant.Name} staff access on SukoonDesk", StaffCredentialsEmail(System.Net.WebUtility.HtmlEncode(member.User.DisplayName), System.Net.WebUtility.HtmlEncode(member.Tenant.Name), member.Tenant.Slug, member.User.Email!, request.TemporaryPassword), cancellationToken);
         return Results.Ok(new { message = "Credentials email sent successfully." });
     }
@@ -230,7 +243,7 @@ public static class OperationsAdminEndpoints
     }
 
     private static string StaffCredentialsEmail(string safeName, string safeSociety, string societySlug, string email, string password) =>
-        $"<div style=\"font-family:Arial,sans-serif;max-width:580px;margin:auto;color:#0f2f3a\"><div style=\"background:#155e75;color:white;padding:26px 30px;border-radius:16px 16px 0 0\"><h1 style=\"margin:0\">SukoonDesk</h1><p style=\"margin:8px 0 0;color:#cffafe\">Staff access credentials</p></div><div style=\"border:1px solid #dbe5e8;border-top:0;padding:30px;border-radius:0 0 16px 16px;line-height:1.6\"><p>Hello {safeName},</p><p>You have been added to <strong>{safeSociety}</strong>. Use these credentials on staff sign-in:</p><div style=\"background:#f0f9fa;border:1px solid #bae6eb;border-radius:12px;padding:18px 20px;margin:22px 0\"><div style=\"color:#64748b;font-size:12px\">Society URL</div><strong>{System.Net.WebUtility.HtmlEncode(societySlug)}</strong><div style=\"color:#64748b;font-size:12px;margin-top:12px\">Email</div><strong>{System.Net.WebUtility.HtmlEncode(email)}</strong><div style=\"color:#64748b;font-size:12px;margin-top:12px\">Temporary password</div><strong style=\"font:700 20px Consolas,monospace;color:#155e75;letter-spacing:1px\">{System.Net.WebUtility.HtmlEncode(password)}</strong></div><p style=\"font-size:13px;color:#64748b\">For security, sign in and change this password from Profile settings.</p></div></div>";
+        $"<div style=\"font-family:Arial,sans-serif;max-width:580px;margin:auto;color:#0f2f3a\"><div style=\"background:#155e75;color:white;padding:26px 30px;border-radius:16px 16px 0 0\"><h1 style=\"margin:0\">SukoonDesk</h1><p style=\"margin:8px 0 0;color:#cffafe\">Staff access credentials</p></div><div style=\"border:1px solid #dbe5e8;border-top:0;padding:30px;border-radius:0 0 16px 16px;line-height:1.6\"><p>Hello {safeName},</p><p>You have been added to <strong>{safeSociety}</strong>. Sign in on the staff page with your CNIC or this email:</p><div style=\"background:#f0f9fa;border:1px solid #bae6eb;border-radius:12px;padding:18px 20px;margin:22px 0\"><div style=\"color:#64748b;font-size:12px\">Society URL</div><strong>{System.Net.WebUtility.HtmlEncode(societySlug)}</strong><div style=\"color:#64748b;font-size:12px;margin-top:12px\">Email</div><strong>{System.Net.WebUtility.HtmlEncode(email)}</strong><div style=\"color:#64748b;font-size:12px;margin-top:12px\">Temporary password</div><strong style=\"font:700 20px Consolas,monospace;color:#155e75;letter-spacing:1px\">{System.Net.WebUtility.HtmlEncode(password)}</strong></div><p style=\"font-size:13px;color:#64748b\">For security, sign in and change this password from Profile settings.</p></div></div>";
 
     private static async Task<IResult> UpdateMemberStatusAsync(Guid id, MemberStatusRequest request, ClaimsPrincipal principal, AppDbContext db)
     {
@@ -279,5 +292,5 @@ public sealed record CategoryRequest(string Name, string Description, string Col
 public sealed record RuleRequest(string Name, Guid? CategoryId, string LocationContains, Guid SupervisorMembershipId, int Order, bool IsActive);
 public sealed record MemberStatusRequest(MembershipStatus Status);
 public sealed record MemberRolesRequest(Guid[] RoleIds);
-public sealed record StaffRegistrationRequest(string FullName, string Email, string? PhoneNumber, string? UnitLabel, Guid[] RoleIds);
+public sealed record StaffRegistrationRequest(string FullName, string? Cnic, string? Email, string? PhoneNumber, string? UnitLabel, Guid[] RoleIds);
 public sealed record StaffCredentialsEmailRequest(string TemporaryPassword);
