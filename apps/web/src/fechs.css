@@ -425,3 +425,16 @@ button.society-switcher:focus-visible{outline:2px solid #7fd1e0;outline-offset:2
 .cp-en{direction:ltr;text-align:left}
 @media(max-width:860px){.cp-dark .cp-list{grid-template-columns:1fr}}
 @media(max-width:480px){.complaint-policy{padding:18px 16px}.cp-ur{font-size:16px}}
+
+/* English + Urdu text (components/Bilingual.tsx) */
+.bi{display:flex;flex-direction:column;gap:2px;min-width:0}
+.bi-ur{font-family:'Noto Nastaliq Urdu','Jameel Noori Nastaleeq',serif;font-weight:400;letter-spacing:0;text-transform:none;line-height:2;font-size:.82em;opacity:.9}
+.bi-stack .bi-ur{text-align:right}
+.bi-row{flex-direction:row;align-items:baseline;justify-content:space-between;gap:12px;width:100%}
+.bi-row .bi-ur{font-size:.92em;white-space:nowrap}
+h1 .bi-ur{display:block;font-size:.5em;line-height:2.2;margin-top:10px;font-weight:600}
+h2 .bi-ur{font-size:.72em;line-height:2.1}
+.button .bi{align-items:center;gap:0}.button .bi-ur{font-size:.86em;line-height:1.7;text-align:center;opacity:.95}
+.bi-para .bi-ur{font-size:.95em;line-height:2.15;margin-top:6px}
+.society-journey small .bi-ur{font-size:13.5px;line-height:1.9}.society-journey strong .bi-ur{font-size:15px}
+.complaint-policy footer .cp-en{margin-top:8px}.rp-check .bi-ur{font-size:15px}.rp-fieldset legend .bi-ur{font-size:15px}

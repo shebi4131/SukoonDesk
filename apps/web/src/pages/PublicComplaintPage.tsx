@@ -7,6 +7,7 @@ import { useSociety } from '../lib/society'
 import { useDismiss } from '../lib/useDismiss'
 import { VoiceRecorder } from '../components/VoiceRecorder'
 import { EvidencePicker } from '../components/EvidencePicker'
+import { Bi, biOption } from '../components/Bilingual'
 import { ComplaintPolicy } from '../components/ComplaintPolicy'
 import { ResidentUpdates, useResidentFeed } from '../components/ResidentUpdates'
 import { ResidentComplaint } from './resident/ResidentComplaint'
@@ -348,20 +349,20 @@ export function PublicComplaintPage() {
             <div className="rp-done-actions"><button className="button button-primary" onClick={() => loadComplaint(createdNumber)}>View complaint</button><button className="button button-ghost" onClick={() => setCreatedNumber('')}>Report another</button></div>
           </div>
           : <form className="rp-form rp-new" onSubmit={createComplaint}>
-            <div className="rp-form-head"><h2>Report a problem</h2><p>Clear details and a photo help your supervisor fix it faster. The society office checks every complaint before it’s sent on.</p></div>
-            <fieldset className="rp-fieldset"><legend>What’s wrong?</legend>
-              <div className="rp-field span-2"><label htmlFor="f-title">Short title</label><input id="f-title" name="title" required maxLength={140} placeholder="Street light not working outside plot 124" /></div>
-              <div className="rp-field"><label htmlFor="f-categoryId">Category</label><select id="f-categoryId" name="categoryId" required><option value="">Select</option>{society?.categories.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}</select></div>
-              <div className="rp-field"><label htmlFor="f-priority">How urgent?</label><select id="f-priority" name="priority"><option value="">Not sure</option><option value="Low">Can wait</option><option value="Normal">Normal</option><option value="High">Soon</option><option value="Urgent">Urgent – safety risk</option></select></div>
-              <div className="rp-field span-2"><label htmlFor="f-description">Details</label><textarea id="f-description" name="description" required rows={4} placeholder="What happened, when it started, and who is affected." /></div>
-              <div className="rp-field span-2"><label htmlFor="f-location">Exact spot <small>Optional</small></label><input id="f-location" name="location" placeholder={`Plot ${member.plotNo}, Street ${member.streetNo}`} /></div>
+            <div className="rp-form-head"><h2><Bi en="Report a problem" ur="مسئلہ درج کریں" /></h2><p><Bi className="bi-para" en="Clear details and a photo help your supervisor fix it faster. The society office checks every complaint before it’s sent on." ur="واضح تفصیل اور تصویر سے سپروائزر جلد کام کر سکتا ہے۔ سوسائٹی آفس ہر شکایت آگے بھیجنے سے پہلے چیک کرتا ہے۔" /></p></div>
+            <fieldset className="rp-fieldset"><legend><Bi layout="row" en="What’s wrong?" ur="کیا مسئلہ ہے؟" /></legend>
+              <div className="rp-field span-2"><label htmlFor="f-title"><Bi layout="row" en="Short title" ur="مختصر عنوان" /></label><input id="f-title" name="title" required maxLength={140} placeholder="Street light not working outside plot 124" /></div>
+              <div className="rp-field"><label htmlFor="f-categoryId"><Bi layout="row" en="Category" ur="قسم" /></label><select id="f-categoryId" name="categoryId" required><option value="">{biOption('Select', 'منتخب کریں')}</option>{society?.categories.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}</select></div>
+              <div className="rp-field"><label htmlFor="f-priority"><Bi layout="row" en="How urgent?" ur="کتنا فوری ہے؟" /></label><select id="f-priority" name="priority"><option value="">{biOption('Not sure', 'معلوم نہیں')}</option><option value="Low">{biOption('Can wait', 'انتظار ہو سکتا ہے')}</option><option value="Normal">{biOption('Normal', 'عام')}</option><option value="High">{biOption('Soon', 'جلد')}</option><option value="Urgent">{biOption('Urgent – safety risk', 'فوری – حفاظتی خطرہ')}</option></select></div>
+              <div className="rp-field span-2"><label htmlFor="f-description"><Bi layout="row" en="Details" ur="تفصیل" /></label><textarea id="f-description" name="description" required rows={4} placeholder="What happened, when it started, and who is affected." /></div>
+              <div className="rp-field span-2"><label htmlFor="f-location"><Bi layout="row" en={<>Exact spot <small>Optional</small></>} ur="درست جگہ (اختیاری)" /></label><input id="f-location" name="location" placeholder={`Plot ${member.plotNo}, Street ${member.streetNo}`} /></div>
             </fieldset>
-            <fieldset className="rp-fieldset"><legend>Show us <small>Optional</small></legend>
-              <div className="span-2 rp-media"><span className="rp-media-label">Photos and video <small>Up to 3 photos and one video of 30 seconds</small></span><EvidencePicker images={evidence.images} video={evidence.video} onChange={setEvidence} maxImages={3} maxVideoSeconds={30} /></div>
-              <div className="span-2 rp-media"><span className="rp-media-label">Voice note <small>Up to 1 minute</small></span><VoiceRecorder maxSeconds={60} value={voice} onChange={setVoice} /></div>
+            <fieldset className="rp-fieldset"><legend><Bi layout="row" en={<>Show us <small>Optional</small></>} ur="ہمیں دکھائیں (اختیاری)" /></legend>
+              <div className="span-2 rp-media"><span className="rp-media-label"><Bi layout="row" en={<>Photos and video <small>Up to 3 photos and one video of 30 seconds</small></>} ur="تصاویر اور ویڈیو: ۳ تصاویر، ۳۰ سیکنڈ کی ایک ویڈیو" /></span><EvidencePicker images={evidence.images} video={evidence.video} onChange={setEvidence} maxImages={3} maxVideoSeconds={30} /></div>
+              <div className="span-2 rp-media"><span className="rp-media-label"><Bi layout="row" en={<>Voice note <small>Up to 1 minute</small></>} ur="وائس نوٹ: زیادہ سے زیادہ ایک منٹ" /></span><VoiceRecorder maxSeconds={60} value={voice} onChange={setVoice} /></div>
             </fieldset>
-            <div className="rp-policy"><ComplaintPolicy rules={singleSociety.policy} urdu={singleSociety.policyUrdu} /><label className="rp-check strong"><input type="checkbox" checked={policyAccepted} onChange={e => setPolicyAccepted(e.target.checked)} /><span>My complaint follows these rules.</span></label></div>
-            <button className="button button-primary rp-submit" disabled={busy}>{busy ? 'Sending complaint…' : 'Send complaint'}</button>
+            <div className="rp-policy"><ComplaintPolicy rules={singleSociety.policy} urdu={singleSociety.policyUrdu} /><label className="rp-check strong"><input type="checkbox" checked={policyAccepted} onChange={e => setPolicyAccepted(e.target.checked)} /><Bi en="My complaint follows these rules." ur="میری شکایت ان قواعد کے مطابق ہے۔" /></label></div>
+            <button className="button button-primary rp-submit" disabled={busy}>{busy ? <Bi en="Sending complaint…" ur="شکایت بھیجی جا رہی ہے…" /> : <Bi en="Send complaint" ur="شکایت بھیجیں" />}</button>
           </form>}
         </section>}
       </>}
