@@ -446,6 +446,9 @@ h2 .bi-ur{font-size:.72em;line-height:2.1}
 .brand-society.has-logo{gap:12px}
 .brand-society.has-logo .brand-society-text b{font-size:17px;letter-spacing:.02em}
 .society-nav .society-logo{width:54px;height:66px}
-/* On the dark sidebar the green crest sits on a white tile so it stays legible. */
-.sidebar .society-logo{width:46px;height:52px;padding:4px 5px;border-radius:12px;background:#fff;box-shadow:0 4px 12px rgba(0,0,0,.18)}
+/* The dark sidebar uses the white version of the crest; everywhere else shows the green one. */
+.society-logo-white{display:none!important}
+.sidebar .society-logo:has(.society-logo-white) .society-logo-color{display:none}
+.sidebar .society-logo:has(.society-logo-white) .society-logo-white{display:block!important}
+.sidebar .society-logo{width:52px;height:64px}
 @media(max-width:700px){.society-logo{width:40px;height:48px}.society-nav .society-logo{width:44px;height:54px}.brand-society.has-logo .brand-society-text b{font-size:15.5px}}

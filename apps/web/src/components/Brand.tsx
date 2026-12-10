@@ -3,8 +3,8 @@ import { Link } from 'react-router-dom'
 import { initials, useSociety } from '../lib/society'
 
 /** Society logos shipped with the app, by society slug. A society without one shows its initials. */
-const societyLogos: Record<string, string> = {
-  fechs: '/brand/fechs-logo.png',
+const societyLogos: Record<string, { color: string; white?: string }> = {
+  fechs: { color: '/brand/fechs-logo.png', white: '/brand/fechs-logo-white.svg' },
 }
 
 export function Brand({ compact = false }: { compact?: boolean }) {
@@ -13,7 +13,10 @@ export function Brand({ compact = false }: { compact?: boolean }) {
   if (society.isSingleSociety) return (
     <Link className={`brand brand-society ${logo ? 'has-logo' : ''}`} to="/" aria-label={`${society.name} home`}>
       {logo
-        ? <span className="society-logo"><img src={logo} alt="" width={242} height={300} /></span>
+        ? <span className="society-logo">
+            <img className="society-logo-color" src={logo.color} alt="" width={242} height={300} />
+            {logo.white && <img className="society-logo-white" src={logo.white} alt="" width={242} height={300} />}
+          </span>
         : <span className="brand-mark society-mark">{initials(society.name)}</span>}
       {!compact && <span className="brand-society-text"><b>{society.name}</b><small>Complaint desk</small></span>}
     </Link>
