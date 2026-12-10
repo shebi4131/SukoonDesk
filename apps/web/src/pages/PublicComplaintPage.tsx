@@ -6,7 +6,7 @@ import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { useSociety } from '../lib/society'
 import { useDismiss } from '../lib/useDismiss'
 import { VoiceRecorder } from '../components/VoiceRecorder'
-import { EvidencePicker } from '../components/EvidencePicker'
+import { EvidencePicker, videoUploadsEnabled } from '../components/EvidencePicker'
 import { Bi, biOption } from '../components/Bilingual'
 import { ComplaintPolicy } from '../components/ComplaintPolicy'
 import { ResidentUpdates, useResidentFeed } from '../components/ResidentUpdates'
@@ -230,7 +230,7 @@ export function PublicComplaintPage() {
         <h1><Bi en="Report a problem at home and follow it until it’s fixed." ur="گھر کا مسئلہ درج کریں اور حل ہونے تک اس پر نظر رکھیں۔" /></h1>
         <ol className="rp-steps">
           <li><strong><Bi layout="row" en="Register once" ur="ایک بار رجسٹر کریں" /></strong><span><Bi en="The society office approves your account, usually within an hour." ur="سوسائٹی آفس عموماً ایک گھنٹے کے اندر آپ کے اکاؤنٹ کی منظوری دیتا ہے۔" /></span></li>
-          <li><strong><Bi layout="row" en="Report the problem" ur="مسئلہ درج کریں" /></strong><span><Bi en="Add photos, a short video or a voice note so the right person understands it." ur="تصاویر، مختصر ویڈیو یا وائس نوٹ شامل کریں تاکہ متعلقہ شخص مسئلہ سمجھ سکے۔" /></span></li>
+          <li><strong><Bi layout="row" en="Report the problem" ur="مسئلہ درج کریں" /></strong><span><Bi en="Add photos or a voice note so the right person understands it." ur="تصاویر یا وائس نوٹ شامل کریں تاکہ متعلقہ شخص مسئلہ سمجھ سکے۔" /></span></li>
           <li><strong><Bi layout="row" en="Track every step" ur="ہر مرحلے پر نظر رکھیں" /></strong><span><Bi en="Your block supervisor is assigned and you’re notified at each stage." ur="آپ کے بلاک کا سپروائزر مقرر ہوتا ہے اور ہر مرحلے پر آپ کو اطلاع دی جاتی ہے۔" /></span></li>
         </ol>
       </section>
@@ -358,7 +358,9 @@ export function PublicComplaintPage() {
               <div className="rp-field span-2"><label htmlFor="f-location"><Bi layout="row" en={<>Exact spot <small>Optional</small></>} ur="درست جگہ (اختیاری)" /></label><input id="f-location" name="location" placeholder={`Plot ${member.plotNo}, Street ${member.streetNo}`} /></div>
             </fieldset>
             <fieldset className="rp-fieldset"><legend><Bi layout="row" en={<>Show us <small>Optional</small></>} ur="ہمیں دکھائیں (اختیاری)" /></legend>
-              <div className="span-2 rp-media"><span className="rp-media-label"><Bi layout="row" en={<>Photos and video <small>Up to 3 photos and one video of 30 seconds</small></>} ur="تصاویر اور ویڈیو: ۳ تصاویر، ۳۰ سیکنڈ کی ایک ویڈیو" /></span><EvidencePicker images={evidence.images} video={evidence.video} onChange={setEvidence} maxImages={3} maxVideoSeconds={30} /></div>
+              <div className="span-2 rp-media"><span className="rp-media-label">{videoUploadsEnabled
+                ? <Bi layout="row" en={<>Photos and video <small>Up to 3 photos and one video of 30 seconds</small></>} ur="تصاویر اور ویڈیو: ۳ تصاویر، ۳۰ سیکنڈ کی ایک ویڈیو" />
+                : <Bi layout="row" en={<>Photos <small>Up to 3 photos</small></>} ur="تصاویر: زیادہ سے زیادہ ۳" />}</span><EvidencePicker images={evidence.images} video={evidence.video} onChange={setEvidence} maxImages={3} maxVideoSeconds={30} /></div>
               <div className="span-2 rp-media"><span className="rp-media-label"><Bi layout="row" en={<>Voice note <small>Up to 1 minute</small></>} ur="وائس نوٹ: زیادہ سے زیادہ ایک منٹ" /></span><VoiceRecorder maxSeconds={60} value={voice} onChange={setVoice} /></div>
             </fieldset>
             <div className="rp-policy"><ComplaintPolicy rules={singleSociety.policy} urdu={singleSociety.policyUrdu} /><label className="rp-check strong"><input type="checkbox" checked={policyAccepted} onChange={e => setPolicyAccepted(e.target.checked)} /><Bi en="My complaint follows these rules." ur="میری شکایت ان قواعد کے مطابق ہے۔" /></label></div>

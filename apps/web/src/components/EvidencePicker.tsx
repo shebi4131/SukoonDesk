@@ -4,6 +4,9 @@ import { Lightbox } from './Lightbox'
 import { shrinkImage } from '../lib/shrinkImage'
 
 const imageTypes = ['image/jpeg', 'image/png', 'image/webp']
+/** Video uploads are switched off for now to keep storage small. Set to true to offer them again. */
+export const videoUploadsEnabled = false
+
 const videoTypes = ['video/mp4', 'video/webm', 'video/quicktime']
 const maxImageBytes = 8 * 1024 * 1024
 /** Camera originals up to this size are accepted, then shrunk on the device before upload. */
@@ -112,7 +115,7 @@ export function EvidencePicker({ images, video, onChange, maxImages = 3, maxVide
           setError(r.error); onChange({ images: [...images, ...r.accepted], video })
         }} />
       </label>}
-      {!video && <label className="pp-add"><Video size={18} /><span>Add video</span><small>Up to {maxVideoSeconds}s</small><input type="file" accept={videoTypes.join(',')} onChange={e => { void addVideo(e.target.files?.[0]); e.target.value = '' }} /></label>}
+      {videoUploadsEnabled && !video && <label className="pp-add"><Video size={18} /><span>Add video</span><small>Up to {maxVideoSeconds}s</small><input type="file" accept={videoTypes.join(',')} onChange={e => { void addVideo(e.target.files?.[0]); e.target.value = '' }} /></label>}
     </div>
     {error && <p className="field-error" role="alert">{error}</p>}
   </div>
