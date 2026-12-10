@@ -1,10 +1,14 @@
 import { useRef, useState } from 'react'
 import { Check, ChevronDown, Languages } from 'lucide-react'
-import { supportedLanguages, useI18n } from './I18nProvider'
+import { supportedLanguages, useI18n, languageSwitchEnabled } from './I18nProvider'
 import { useDismiss } from '../lib/useDismiss'
 
 /** Inline language picker for headers and nav bars. The menu opens downward and closes on outside click. */
-export function LanguageSwitcher({ variant = 'header' }: { variant?: 'header' | 'nav' }) {
+export function LanguageSwitcher(props: { variant?: 'header' | 'nav' }) {
+  return languageSwitchEnabled ? <LanguageMenu {...props} /> : null
+}
+
+function LanguageMenu({ variant = 'header' }: { variant?: 'header' | 'nav' }) {
   const { language, setLanguage, t } = useI18n()
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)

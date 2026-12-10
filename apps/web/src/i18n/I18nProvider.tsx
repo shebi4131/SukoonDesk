@@ -2,6 +2,9 @@ import { createContext, useContext, useEffect, useMemo, useState, type ReactNode
 
 export type LanguageCode = 'en' | 'ur'
 
+/** The language menu is hidden for now; the resident pages already show English with Urdu. Set to true to bring it back. */
+export const languageSwitchEnabled = false
+
 export const supportedLanguages = [
   { code: 'en' as const, label: 'English', nativeLabel: 'English', flag: '🇬🇧', direction: 'ltr' as const },
   { code: 'ur' as const, label: 'Urdu', nativeLabel: 'اردو', flag: '🇵🇰', direction: 'rtl' as const },
@@ -640,7 +643,7 @@ function localizeElement(root: ParentNode, language: LanguageCode) {
 }
 
 export function I18nProvider({ children }: { children: ReactNode }) {
-  const [language, setLanguageState] = useState<LanguageCode>(() => window.localStorage.getItem('sukoondesk.language') === 'ur' ? 'ur' : 'en')
+  const [language, setLanguageState] = useState<LanguageCode>(() => languageSwitchEnabled && window.localStorage.getItem('sukoondesk.language') === 'ur' ? 'ur' : 'en')
   const selected = supportedLanguages.find(item => item.code === language)!
 
   useEffect(() => {
