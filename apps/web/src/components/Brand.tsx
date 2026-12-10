@@ -2,11 +2,19 @@ import { ShieldCheck } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { initials, useSociety } from '../lib/society'
 
+/** Society logos shipped with the app, by society slug. A society without one shows its initials. */
+const societyLogos: Record<string, string> = {
+  fechs: '/brand/fechs-logo.png',
+}
+
 export function Brand({ compact = false }: { compact?: boolean }) {
   const society = useSociety()
+  const logo = society.singleSocietySlug ? societyLogos[society.singleSocietySlug] : undefined
   if (society.isSingleSociety) return (
-    <Link className="brand brand-society" to="/" aria-label={`${society.name} home`}>
-      <span className="brand-mark society-mark">{initials(society.name)}</span>
+    <Link className={`brand brand-society ${logo ? 'has-logo' : ''}`} to="/" aria-label={`${society.name} home`}>
+      {logo
+        ? <span className="society-logo"><img src={logo} alt="" width={242} height={300} /></span>
+        : <span className="brand-mark society-mark">{initials(society.name)}</span>}
       {!compact && <span className="brand-society-text"><b>{society.name}</b><small>Complaint desk</small></span>}
     </Link>
   )
