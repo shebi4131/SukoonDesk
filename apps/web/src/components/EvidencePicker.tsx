@@ -1,10 +1,13 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ImagePlus, Play, Video, X } from 'lucide-react'
 import { Lightbox } from './Lightbox'
+import { shrinkImage } from '../lib/shrinkImage'
 
 const imageTypes = ['image/jpeg', 'image/png', 'image/webp']
 const videoTypes = ['video/mp4', 'video/webm', 'video/quicktime']
 const maxImageBytes = 8 * 1024 * 1024
+/** Camera originals up to this size are accepted, then shrunk on the device before upload. */
+const maxOriginalImageBytes = 40 * 1024 * 1024
 const maxVideoBytes = 25 * 1024 * 1024
 
 function videoDuration(file: File) {
@@ -49,22 +52,31 @@ function Thumbs({ files, onRemove, videoFile = null, onRemoveVideo }: { files: F
   </>
 }
 
-const checkImages = (picked: File[], current: number, max: number) => {
-  const valid = picked.filter(f => imageTypes.includes(f.type) && f.size <= maxImageBytes)
-  let error = valid.length < picked.length ? 'Photos must be JPG, PNG or WebP and under 8 MB each.' : ''
+/** Checks picked photos, then shrinks them on the device so uploads stay small. */
+async function prepareImages(picked: File[], current: number, max: number) {
   const room = Math.max(0, max - current)
-  if (valid.length > room) error = `You can attach up to ${max} photo${max === 1 ? '' : 's'}.`
-  return { accepted: valid.slice(0, room), error }
+  const typed = picked.filter(f => imageTypes.includes(f.type) && f.size <= maxOriginalImageBytes)
+  let error = typed.length < picked.length ? 'Photos must be JPG, PNG or WebP.' : ''
+  if (typed.length > room) error = `You can attach up to ${max} photo${max === 1 ? '' : 's'}.`
+  const shrunk = await Promise.all(typed.slice(0, room).map(shrinkImage))
+  const accepted = shrunk.filter(f => f.size <= maxImageBytes)
+  if (accepted.length < shrunk.length) error = 'A photo is too large even after resizing. Try another photo.'
+  return { accepted, error }
 }
 
 /** Photos only, with previews. Used for replies and proof of completed work. */
 export function PhotoPicker({ photos, onChange, max = 3, label = 'Add photo' }: { photos: File[]; onChange: (files: File[]) => void; max?: number; label?: string }) {
   const [error, setError] = useState('')
+  const [preparing, setPreparing] = useState(false)
   return <div className="pp">
     <div className="pp-row">
       <Thumbs files={photos} onRemove={i => onChange(photos.filter((_, j) => j !== i))} />
-      {photos.length < max && <label className="pp-add"><ImagePlus size={18} /><span>{label}</span>{max > 1 && <small>{photos.length}/{max}</small>}
-        <input type="file" accept={imageTypes.join(',')} multiple={max > 1} onChange={e => { const r = checkImages(Array.from(e.target.files ?? []), photos.length, max); setError(r.error); onChange([...photos, ...r.accepted]); e.target.value = '' }} />
+      {photos.length < max && <label className="pp-add"><ImagePlus size={18} /><span>{preparing ? 'Preparing…' : label}</span>{max > 1 && <small>{photos.length}/{max}</small>}
+        <input type="file" accept={imageTypes.join(',')} multiple={max > 1} disabled={preparing} onChange={async e => {
+          const picked = Array.from(e.target.files ?? []); e.target.value = ''
+          setPreparing(true); const r = await prepareImages(picked, photos.length, max); setPreparing(false)
+          setError(r.error); onChange([...photos, ...r.accepted])
+        }} />
       </label>}
     </div>
     {error && <p className="field-error" role="alert">{error}</p>}
@@ -76,6 +88,7 @@ export function EvidencePicker({ images, video, onChange, maxImages = 3, maxVide
   images: File[]; video: File | null; onChange: (next: { images: File[]; video: File | null }) => void; maxImages?: number; maxVideoSeconds?: number
 }) {
   const [error, setError] = useState('')
+  const [preparing, setPreparing] = useState(false)
 
   const addVideo = async (file: File | undefined) => {
     setError('')
@@ -92,8 +105,12 @@ export function EvidencePicker({ images, video, onChange, maxImages = 3, maxVide
   return <div className="pp">
     <div className="pp-row">
       <Thumbs files={images} onRemove={i => onChange({ images: images.filter((_, j) => j !== i), video })} videoFile={video} onRemoveVideo={() => onChange({ images, video: null })} />
-      {images.length < maxImages && <label className="pp-add"><ImagePlus size={18} /><span>Add photo</span><small>{images.length}/{maxImages}</small>
-        <input type="file" accept={imageTypes.join(',')} multiple onChange={e => { const r = checkImages(Array.from(e.target.files ?? []), images.length, maxImages); setError(r.error); onChange({ images: [...images, ...r.accepted], video }); e.target.value = '' }} />
+      {images.length < maxImages && <label className="pp-add"><ImagePlus size={18} /><span>{preparing ? 'Preparing…' : 'Add photo'}</span><small>{images.length}/{maxImages}</small>
+        <input type="file" accept={imageTypes.join(',')} multiple disabled={preparing} onChange={async e => {
+          const picked = Array.from(e.target.files ?? []); e.target.value = ''
+          setPreparing(true); const r = await prepareImages(picked, images.length, maxImages); setPreparing(false)
+          setError(r.error); onChange({ images: [...images, ...r.accepted], video })
+        }} />
       </label>}
       {!video && <label className="pp-add"><Video size={18} /><span>Add video</span><small>Up to {maxVideoSeconds}s</small><input type="file" accept={videoTypes.join(',')} onChange={e => { void addVideo(e.target.files?.[0]); e.target.value = '' }} /></label>}
     </div>
