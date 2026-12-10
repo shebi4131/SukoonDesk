@@ -649,7 +649,6 @@ export function I18nProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     document.documentElement.lang = language === 'ur' ? 'ur-PK' : 'en'
     document.documentElement.dir = selected.direction
-    document.title = language === 'ur' ? 'سکون ڈیسک — ہر شکایت، حل شدہ' : 'SukoonDesk — Every concern, resolved.'
     const apply = (target: ParentNode = document.body) => localizeElement(target, language)
     const frame = window.requestAnimationFrame(() => apply())
     const observer = new MutationObserver(mutations => {
