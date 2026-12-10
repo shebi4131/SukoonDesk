@@ -9,6 +9,7 @@ import { Brand } from '../components/Brand'
 import { api, ApiError, setSessionArea } from '../lib/api'
 import type { CurrentUser } from '../lib/types'
 import { useAuth } from '../auth/auth-context'
+import { DeveloperCredit } from '../components/DeveloperCredit'
 
 const signInSchema = z.object({
   identifier: z.string().min(3, 'Enter your CNIC or email address.'),
@@ -43,7 +44,7 @@ function AuthLayout({ title, intro, children, quote, storyName = 'SukoonDesk Adm
         <Link to="/" className="back-link"><ArrowLeft size={17} /> Back to home</Link>
         <Brand />
         <div className="auth-form-wrap"><div className="auth-heading"><h1>{title}</h1>{intro && <p>{intro}</p>}</div>{children}</div>
-        <p className="auth-legal">By continuing, you agree to our <Link to="/terms">Terms</Link> and <Link to="/privacy">Privacy Policy</Link>. <span>Developed by Codeloom.</span></p>
+        <p className="auth-legal">By continuing, you agree to our <Link to="/terms">Terms</Link> and <Link to="/privacy">Privacy Policy</Link>. <DeveloperCredit period /></p>
       </div>
       <aside className="auth-story"><div className="auth-pattern" /><div className="story-card"><div className="story-icon"><Check /></div><blockquote>“{quote}”</blockquote><div><span className="story-avatar">{storyInitials}</span><p><strong>{storyName}</strong><small>{storyRole}</small></p></div></div><p className="story-caption">Trusted workflows for thoughtful communities.</p></aside>
     </div>

@@ -16,6 +16,7 @@ import { Brand } from '../components/Brand'
 import { api, ApiError } from '../lib/api'
 import type { PublicComplaint, PublicMember, PublicSociety } from '../lib/types'
 import { relativeTime, statusLabel } from '../lib/format'
+import { DeveloperCredit } from '../components/DeveloperCredit'
 
 type AuthTab = 'sign-in' | 'register'
 type HomeTab = 'mine' | 'new' | 'updates'
@@ -218,7 +219,7 @@ export function PublicComplaintPage() {
       </>}
     </div>
   </header>
-  const footer = <footer className="rp-footer"><span>{societyName === 'your society' ? 'SukoonDesk' : societyName} complaint desk</span><span><Link to="/terms">Terms</Link><Link to="/privacy">Privacy</Link><span>Developed by Codeloom</span></span></footer>
+  const footer = <footer className="rp-footer"><span>{societyName === 'your society' ? 'SukoonDesk' : societyName} complaint desk</span><span><Link to="/terms">Terms</Link><Link to="/privacy">Privacy</Link><DeveloperCredit /></span></footer>
 
   if (memberQuery.isLoading) return <div className="rp">{header}<main className="rp-loading" aria-busy="true"><span /></main></div>
 

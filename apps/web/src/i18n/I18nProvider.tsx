@@ -95,8 +95,6 @@ const ur: Record<string, string> = {
   'Lift maintenance · Tower A': 'لفٹ کی دیکھ بھال · ٹاور A',
   'In progress': 'زیرِ کارروائی',
   'Privacy': 'رازداری',
-  'Developed by Codeloom': 'کوڈلوم کی تیار کردہ',
-  '© 2026 SukoonDesk. Every concern, resolved. · Developed by Codeloom': '© 2026 سکون ڈیسک۔ ہر شکایت، حل شدہ۔ · کوڈلوم کی تیار کردہ',
 
   'Find your society': 'اپنی سوسائٹی تلاش کریں',
   'Find your society complaint desk': 'اپنی سوسائٹی کا شکایت ڈیسک تلاش کریں',
@@ -151,7 +149,6 @@ const ur: Record<string, string> = {
   'By continuing, you agree to our': 'جاری رکھنے سے آپ ہماری',
   'Terms': 'شرائط',
   'Privacy Policy': 'رازداری پالیسی',
-  'Developed by Codeloom.': 'کوڈلوم کی تیار کردہ۔',
   'Trusted workflows for thoughtful communities.': 'ذمہ دار کمیونٹیز کے لیے قابلِ اعتماد نظام۔',
 
   'Community overview': 'کمیونٹی جائزہ',

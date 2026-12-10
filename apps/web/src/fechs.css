@@ -455,3 +455,6 @@ h2 .bi-ur{font-size:.72em;line-height:2.1}
 /* Resident pages have a compact 64px sticky header: keep the crest inside it. */
 .rp-top .society-logo{width:40px;height:48px}
 .rp-top .brand-society.has-logo .brand-society-text b{font-size:16px}
+/* Developer credit (components/DeveloperCredit.tsx) */
+.dev-credit a{color:inherit;font-weight:600;text-decoration:underline;text-underline-offset:2px}
+.dev-credit a:hover{color:var(--primary)}
