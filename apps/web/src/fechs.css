@@ -46,7 +46,7 @@
 .society-journey li.current strong{color:var(--primary)}
 .society-policy{margin:0 0 64px;padding:32px 36px;border-radius:20px;background:#0f3f4d;color:#e6f2f4}
 .society-footer{display:flex;justify-content:space-between;gap:12px;width:min(1120px,100% - 40px);margin:0 auto;padding:22px 0;border-top:1px solid #dbe7ea;color:var(--slate-500);font-size:13px}
-.society-footer span:last-child{display:flex;gap:16px}.society-footer a{color:inherit}
+.society-footer>span:last-child{display:flex;flex-wrap:wrap;gap:16px}.society-footer a{color:inherit}
 @media(max-width:860px){.society-hero{grid-template-columns:1fr;gap:36px;padding-top:24px}.society-policy{padding:26px 22px}}
 
 /* Tabs and toolbars */

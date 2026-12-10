@@ -5,6 +5,7 @@ import { Brand } from '../components/Brand'
 import { LanguageSwitcher } from '../i18n/LanguageSwitcher'
 import { useSociety } from '../lib/society'
 import { Bi } from '../components/Bilingual'
+import { DeveloperCredit } from '../components/DeveloperCredit'
 
 const journey = [
   { name: 'Submitted', nameUr: 'جمع شدہ', note: 'The society office reviews it', noteUr: 'سوسائٹی آفس جائزہ لیتا ہے' },
@@ -43,6 +44,6 @@ export function SocietyLanding() {
       </section>
       {society.policy.length > 0 && <div className="society-policy"><ComplaintPolicy rules={society.policy} urdu={society.policyUrdu} tone="dark" /></div>}
     </main>
-    <footer className="society-footer"><span>© {society.name}</span><span><Link to="/terms">Terms</Link><Link to="/privacy">Privacy</Link></span></footer>
+    <footer className="society-footer"><span>© {society.name}</span><span><Link to="/terms">Terms</Link><Link to="/privacy">Privacy</Link><DeveloperCredit /></span></footer>
   </div>
 }
