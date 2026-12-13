@@ -175,6 +175,26 @@ public static class SchemaUpgrade
         await db.Database.ExecuteSqlRawAsync("CREATE UNIQUE INDEX IF NOT EXISTS IX_PublicMembers_Cnic ON PublicMembers(Cnic);");
         await db.Database.ExecuteSqlRawAsync("CREATE UNIQUE INDEX IF NOT EXISTS IX_PublicMembers_Phone ON PublicMembers(Phone);");
         await db.Database.ExecuteSqlRawAsync("CREATE UNIQUE INDEX IF NOT EXISTS IX_PublicMembers_WhatsAppNumber ON PublicMembers(WhatsAppNumber);");
+        await db.Database.ExecuteSqlRawAsync("""
+            CREATE TABLE IF NOT EXISTS Blocks (
+                Id TEXT NOT NULL PRIMARY KEY, TenantId TEXT NOT NULL, ProjectId TEXT NOT NULL, Name TEXT NOT NULL,
+                Code TEXT NOT NULL, SupervisorMembershipId TEXT NULL, IsActive INTEGER NOT NULL, SortOrder INTEGER NOT NULL, CreatedAt TEXT NOT NULL,
+                FOREIGN KEY (TenantId) REFERENCES Tenants(Id) ON DELETE CASCADE,
+                FOREIGN KEY (ProjectId) REFERENCES TenantProjects(Id) ON DELETE CASCADE,
+                FOREIGN KEY (SupervisorMembershipId) REFERENCES TenantMemberships(Id) ON DELETE SET NULL
+            );
+            """);
+        await db.Database.ExecuteSqlRawAsync("CREATE UNIQUE INDEX IF NOT EXISTS IX_Blocks_TenantId_ProjectId_Code ON Blocks(TenantId, ProjectId, Code);");
+        await EnsureColumnAsync(db, connection, "PublicMembers", "BlockId", "TEXT NULL REFERENCES Blocks(Id) ON DELETE SET NULL");
+        await EnsureColumnAsync(db, connection, "Complaints", "BlockId", "TEXT NULL REFERENCES Blocks(Id) ON DELETE SET NULL");
+        await EnsureColumnAsync(db, connection, "Complaints", "ApprovedAt", "TEXT NULL");
+        await EnsureColumnAsync(db, connection, "Complaints", "ApprovedByMembershipId", "TEXT NULL");
+        await EnsureColumnAsync(db, connection, "Complaints", "DeclineReason", "TEXT NOT NULL DEFAULT ''");
+        await EnsureColumnAsync(db, connection, "Complaints", "PolicyAcceptedAt", "TEXT NULL");
+        await EnsureColumnAsync(db, connection, "TenantMemberships", "SuspendedUntil", "TEXT NULL");
+        await EnsureColumnAsync(db, connection, "TenantMemberships", "SuspensionReason", "TEXT NOT NULL DEFAULT ''");
+        await EnsureColumnAsync(db, connection, "AspNetUsers", "Cnic", "TEXT NULL");
+        await db.Database.ExecuteSqlRawAsync("CREATE UNIQUE INDEX IF NOT EXISTS IX_AspNetUsers_Cnic ON AspNetUsers (Cnic);");
         await db.Database.ExecuteSqlRawAsync("UPDATE TenantRoles SET CanReceiveAssignments = 1 WHERE Name IN ('Society Administrator','Manager','Supervisor');");
         await SeedDefaultProjectsAsync(db);
         await SeedDefaultCategoriesAsync(db);

@@ -1,0 +1,7 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    { "name": "api", "runtimeExecutable": "dotnet", "runtimeArgs": ["run", "--project", "src/SukoonDesk.Api", "--launch-profile", "http"], "port": 5281 },
+    { "name": "web", "runtimeExecutable": "npm", "runtimeArgs": ["run", "dev", "--prefix", "apps/web"], "port": 5173 }
+  ]
+}

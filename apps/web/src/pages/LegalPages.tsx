@@ -1,6 +1,7 @@
 import { ArrowLeft } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { Brand } from '../components/Brand'
+import { DeveloperCredit } from '../components/DeveloperCredit'
 
 type LegalSection = { title: string; paragraphs: string[] }
 
@@ -14,7 +15,7 @@ function LegalPage({ title, summary, sections }: { title: string; summary: strin
       <p className="legal-date">Effective date: 8 November 2026</p>
       {sections.map(section => <section key={section.title}><h2>{section.title}</h2>{section.paragraphs.map(paragraph => <p key={paragraph}>{paragraph}</p>)}</section>)}
     </main>
-    <footer><span>© 2026 SukoonDesk</span><span>Developed by Codeloom</span><nav><Link to="/terms">Terms</Link><Link to="/privacy">Privacy</Link></nav></footer>
+    <footer><span>© 2026 SukoonDesk</span><DeveloperCredit /><nav><Link to="/terms">Terms</Link><Link to="/privacy">Privacy</Link></nav></footer>
   </div>
 }
 

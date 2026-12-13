@@ -2,4 +2,7 @@
   <Folder Name="/src/">
     <Project Path="src/SukoonDesk.Api/SukoonDesk.Api.csproj" />
   </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/SukoonDesk.Api.Tests/SukoonDesk.Api.Tests.csproj" />
+  </Folder>
 </Solution>

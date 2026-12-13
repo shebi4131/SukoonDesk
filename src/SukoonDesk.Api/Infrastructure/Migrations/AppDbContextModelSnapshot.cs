@@ -216,6 +216,10 @@ namespace SukoonDesk.Api.Infrastructure.Migrations
                     b.Property<int>("AccessFailedCount")
                         .HasColumnType("integer");
 
+                    b.Property<string>("Cnic")
+                        .HasMaxLength(13)
+                        .HasColumnType("character varying(13)");
+
                     b.Property<string>("ConcurrencyStamp")
                         .IsConcurrencyToken()
                         .HasColumnType("text");
@@ -278,6 +282,9 @@ namespace SukoonDesk.Api.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("Cnic")
+                        .IsUnique();
+
                     b.HasIndex("NormalizedEmail")
                         .HasDatabaseName("EmailIndex");
 
@@ -328,13 +335,68 @@ namespace SukoonDesk.Api.Infrastructure.Migrations
                     b.ToTable("AssignmentRules");
                 });
 
+            modelBuilder.Entity("SukoonDesk.Api.Domain.Block", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.Property<Guid>("ProjectId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid?>("SupervisorMembershipId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProjectId");
+
+                    b.HasIndex("SupervisorMembershipId");
+
+                    b.HasIndex("TenantId", "ProjectId", "Code")
+                        .IsUnique();
+
+                    b.ToTable("Blocks");
+                });
+
             modelBuilder.Entity("SukoonDesk.Api.Domain.Complaint", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<DateTimeOffset?>("ApprovedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("ApprovedByMembershipId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid?>("AssignedToMembershipId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("BlockId")
                         .HasColumnType("uuid");
 
                     b.Property<Guid>("CategoryId")
@@ -348,6 +410,10 @@ namespace SukoonDesk.Api.Infrastructure.Migrations
 
                     b.Property<Guid>("CreatedByMembershipId")
                         .HasColumnType("uuid");
+
+                    b.Property<string>("DeclineReason")
+                        .IsRequired()
+                        .HasColumnType("text");
 
                     b.Property<string>("Description")
                         .IsRequired()
@@ -363,6 +429,9 @@ namespace SukoonDesk.Api.Infrastructure.Migrations
                     b.Property<string>("Number")
                         .IsRequired()
                         .HasColumnType("text");
+
+                    b.Property<DateTimeOffset?>("PolicyAcceptedAt")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<int>("Priority")
                         .HasColumnType("integer");
@@ -386,6 +455,8 @@ namespace SukoonDesk.Api.Infrastructure.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("AssignedToMembershipId");
+
+                    b.HasIndex("BlockId");
 
                     b.HasIndex("CategoryId");
 
@@ -698,6 +769,9 @@ namespace SukoonDesk.Api.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<Guid?>("BlockId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("Cnic")
                         .IsRequired()
                         .HasColumnType("text");
@@ -751,6 +825,8 @@ namespace SukoonDesk.Api.Infrastructure.Migrations
                         .HasColumnType("text");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("BlockId");
 
                     b.HasIndex("Cnic")
                         .IsUnique();
@@ -852,6 +928,13 @@ namespace SukoonDesk.Api.Infrastructure.Migrations
 
                     b.Property<int>("Status")
                         .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset?>("SuspendedUntil")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("SuspensionReason")
+                        .IsRequired()
+                        .HasColumnType("text");
 
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid");
@@ -1039,12 +1122,43 @@ namespace SukoonDesk.Api.Infrastructure.Migrations
                     b.Navigation("Tenant");
                 });
 
+            modelBuilder.Entity("SukoonDesk.Api.Domain.Block", b =>
+                {
+                    b.HasOne("SukoonDesk.Api.Domain.TenantProject", "Project")
+                        .WithMany()
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("SukoonDesk.Api.Domain.TenantMembership", "SupervisorMembership")
+                        .WithMany()
+                        .HasForeignKey("SupervisorMembershipId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("SukoonDesk.Api.Domain.Tenant", "Tenant")
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Project");
+
+                    b.Navigation("SupervisorMembership");
+
+                    b.Navigation("Tenant");
+                });
+
             modelBuilder.Entity("SukoonDesk.Api.Domain.Complaint", b =>
                 {
                     b.HasOne("SukoonDesk.Api.Domain.TenantMembership", "AssignedToMembership")
                         .WithMany()
                         .HasForeignKey("AssignedToMembershipId")
                         .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("SukoonDesk.Api.Domain.Block", "Block")
+                        .WithMany()
+                        .HasForeignKey("BlockId")
+                        .OnDelete(DeleteBehavior.SetNull);
 
                     b.HasOne("SukoonDesk.Api.Domain.ComplaintCategory", "Category")
                         .WithMany()
@@ -1065,6 +1179,8 @@ namespace SukoonDesk.Api.Infrastructure.Migrations
                         .IsRequired();
 
                     b.Navigation("AssignedToMembership");
+
+                    b.Navigation("Block");
 
                     b.Navigation("Category");
 
@@ -1199,6 +1315,11 @@ namespace SukoonDesk.Api.Infrastructure.Migrations
 
             modelBuilder.Entity("SukoonDesk.Api.Domain.PublicMember", b =>
                 {
+                    b.HasOne("SukoonDesk.Api.Domain.Block", "BlockRef")
+                        .WithMany()
+                        .HasForeignKey("BlockId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.HasOne("SukoonDesk.Api.Domain.TenantMembership", "Membership")
                         .WithOne()
                         .HasForeignKey("SukoonDesk.Api.Domain.PublicMember", "MembershipId")
@@ -1215,6 +1336,8 @@ namespace SukoonDesk.Api.Infrastructure.Migrations
                         .HasForeignKey("TenantId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+
+                    b.Navigation("BlockRef");
 
                     b.Navigation("Membership");
 

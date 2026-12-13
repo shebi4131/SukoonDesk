@@ -1,3 +1,4 @@
+using SukoonDesk.Api.Security;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text.RegularExpressions;
@@ -81,6 +82,7 @@ public static partial class AuthEndpoints
             new AppSetting { TenantId = tenant.Id, Key = "society.name", Value = tenant.Name, IsPublic = true, Description = "Public society name" },
             new AppSetting { TenantId = tenant.Id, Key = "complaints.defaultSlaHours", Value = "48", Description = "Default complaint resolution SLA" },
             new AppSetting { TenantId = tenant.Id, Key = "registration.residentApproval", Value = "true", Description = "Require approval for resident registration" });
+        db.AppSettings.AddRange(SeedData.CreateComplaintSettings(tenant.Id));
         await db.SaveChangesAsync();
         await transaction.CommitAsync();
 
@@ -149,27 +151,13 @@ public static partial class AuthEndpoints
         AppDbContext db,
         UserManager<ApplicationUser> userManager,
         SignInManager<ApplicationUser> signInManager,
-        IConfiguration configuration)
+        IConfiguration configuration,
+        HttpContext http)
     {
+        SessionArea.Use(http, request.PlatformOnly ? SessionArea.Platform : SessionArea.Society);
         var identifier = request.Identifier?.Trim() ?? request.Email?.Trim() ?? string.Empty;
-        ApplicationUser? user = null;
-        if (new System.ComponentModel.DataAnnotations.EmailAddressAttribute().IsValid(identifier))
-        {
-            user = await userManager.FindByEmailAsync(identifier);
-            if (user is null)
-            {
-                var publicUserId = await db.PublicMembers.Where(x => x.Email.ToLower() == identifier.ToLower())
-                    .Select(x => x.Membership.UserId).FirstOrDefaultAsync();
-                if (publicUserId != Guid.Empty) user = await userManager.FindByIdAsync(publicUserId.ToString());
-            }
-        }
-        else
-        {
-            var cnic = Regex.Replace(identifier, "[^0-9]", string.Empty);
-            var publicUserId = await db.PublicMembers.Where(x => x.Cnic == cnic)
-                .Select(x => x.Membership.UserId).FirstOrDefaultAsync();
-            if (publicUserId != Guid.Empty) user = await userManager.FindByIdAsync(publicUserId.ToString());
-        }
+        var userId = await StaffIdentity.FindUserIdAsync(db, identifier);
+        var user = userId is null ? null : await userManager.FindByIdAsync(userId.Value.ToString());
         if (user is null || !user.IsActive || !await userManager.CheckPasswordAsync(user, request.Password))
             return Results.Unauthorized();
 
@@ -310,7 +298,7 @@ public static partial class AuthEndpoints
         return Results.Ok(await BuildCurrentUserAsync(db, userId, tenantId, configuration));
     }
 
-    private static async Task SignInForTenantAsync(
+    internal static async Task SignInForTenantAsync(
         SignInManager<ApplicationUser> signInManager,
         ApplicationUser user,
         Tenant tenant,
@@ -327,7 +315,7 @@ public static partial class AuthEndpoints
         await signInManager.SignInWithClaimsAsync(user, persistent, claims);
     }
 
-    private static async Task<object> BuildCurrentUserAsync(AppDbContext db, Guid userId, Guid tenantId, IConfiguration configuration)
+    internal static async Task<object> BuildCurrentUserAsync(AppDbContext db, Guid userId, Guid tenantId, IConfiguration configuration)
     {
         var membership = await db.TenantMemberships
             .Include(x => x.User)
@@ -352,6 +340,7 @@ public static partial class AuthEndpoints
             membership.User.MustChangePassword,
             isPlatformAdmin = await PlatformAdminEndpoints.IsPlatformAdminAsync(new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, membership.UserId.ToString())])), db, configuration),
             tenant = new { membership.TenantId, membership.Tenant.Name, membership.Tenant.Slug },
+            isPlatformWorkspace = membership.Tenant.Slug == (configuration["PlatformAdmin:Seed:SocietySlug"]?.Trim().ToLowerInvariant() ?? "sukoondesk-admin"),
             roles,
             permissions
         };

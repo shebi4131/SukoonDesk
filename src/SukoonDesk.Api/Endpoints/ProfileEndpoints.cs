@@ -31,12 +31,13 @@ public static class ProfileEndpoints
         var name = request.DisplayName?.Trim() ?? string.Empty;
         var email = request.Email?.Trim().ToLowerInvariant() ?? string.Empty;
         if (name.Length < 2) return Results.ValidationProblem(new Dictionary<string, string[]> { ["displayName"] = ["Enter your full name."] });
-        if (!new System.ComponentModel.DataAnnotations.EmailAddressAttribute().IsValid(email)) return Results.ValidationProblem(new Dictionary<string, string[]> { ["email"] = ["Enter a valid email address."] });
+        var noEmail = email.Length == 0 && user.Cnic is not null; // staff who sign in with their CNIC may leave email empty
+        if (!noEmail && !new System.ComponentModel.DataAnnotations.EmailAddressAttribute().IsValid(email)) return Results.ValidationProblem(new Dictionary<string, string[]> { ["email"] = ["Enter a valid email address."] });
         var emailChanged = !string.Equals(user.Email, email, StringComparison.OrdinalIgnoreCase);
         var passwordChanged = !string.IsNullOrWhiteSpace(request.NewPassword);
         if ((emailChanged || passwordChanged) && (string.IsNullOrWhiteSpace(request.CurrentPassword) || !await userManager.CheckPasswordAsync(user, request.CurrentPassword)))
             return Results.ValidationProblem(new Dictionary<string, string[]> { ["currentPassword"] = ["Enter your current password to change email or password."] });
-        if (emailChanged)
+        if (emailChanged && !noEmail)
         {
             var owner = await userManager.FindByEmailAsync(email);
             if (owner is not null && owner.Id != user.Id) return Results.Conflict(new { message = "That email address is already in use." });
@@ -48,8 +49,8 @@ public static class ProfileEndpoints
             user.MustChangePassword = false;
         }
         user.DisplayName = name;
-        user.Email = email;
-        user.UserName = email;
+        user.Email = noEmail ? null : email;
+        user.UserName = noEmail ? user.Cnic : email;
         user.PhoneNumber = request.PhoneNumber?.Trim();
         user.EmailConfirmed = true;
         var updated = await userManager.UpdateAsync(user);

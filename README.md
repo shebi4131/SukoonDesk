@@ -48,6 +48,36 @@ Open `http://localhost:5173`. The first signup creates a tenant, administrator a
 
 SQLite is the default and creates `sukoondesk.db` inside the API project. No database installation is needed.
 
+## Single-society mode (FECHS)
+
+Set `SingleSociety:Slug` to show one society's branding everywhere: the landing page becomes a resident complaint desk, the society picker is skipped, and "Request access" is hidden. Development uses `fechs`; leave it empty for the multi-tenant marketing site.
+
+```json
+"SingleSociety": { "Slug": "fechs" }
+```
+
+The society itself must exist: create it at `/sign-up` (still routable, just not linked) and approve it as a platform administrator.
+
+## Complaint workflow
+
+1. **Submitted – awaiting approval.** A resident must pick their block at registration and accept the complaint rules. A complaint can carry up to 3 photos (8 MB each), one voice note of up to 60 seconds and one video of up to 30 seconds (25 MB). Only users with `complaints.approve` (Society Administrator) can see it at this stage.
+2. **Approved / Declined.** On approval the complaint goes to the supervisor of the resident's block (**Blocks & routing**), and the resident gets an in-app notification and an email naming the supervisor. Declining can also suspend the resident for 7 days: they can still sign in and read, but cannot submit or reply.
+3. **Assigned → In progress → Completed.** The supervisor marks it completed with a note (10+ characters) or a photo.
+4. **Closed.** The resident confirms the fix, or the complaint closes automatically 24 hours after completion (`complaints.autoCloseHours`). "Not fixed" sends it back to the same supervisor.
+
+A background job runs every 15 minutes to auto-close complaints and lift expired suspensions. Supervisor performance is shown under Reports, on the dashboard, and in the PDF export.
+
+## Reset local data
+
+Wipes every society, resident and staff user, keeping only platform administrators and their administration tenant. Run it against the local SQLite database only, with the API stopped, and back up the file first:
+
+```powershell
+Copy-Item src/SukoonDesk.Api/sukoondesk.db "src/SukoonDesk.Api/sukoondesk.backup-$(Get-Date -Format yyyyMMdd-HHmm).db"
+dotnet run --project src/SukoonDesk.Api --launch-profile http -- reset-data --confirm
+```
+
+Backups matching `*.backup-*.db` are git-ignored.
+
 ## Use PostgreSQL
 
 ```powershell

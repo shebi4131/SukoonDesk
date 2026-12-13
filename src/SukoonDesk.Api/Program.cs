@@ -33,7 +33,8 @@ builder.Services.AddDataProtection()
 builder.Services
     .AddIdentity<ApplicationUser, IdentityRole<Guid>>(options =>
     {
-        options.User.RequireUniqueEmail = true;
+        // Staff may have no email (they sign in with their CNIC); every place that sets an email checks it is unused.
+        options.User.RequireUniqueEmail = false;
         options.Password.RequiredLength = 8;
         options.Password.RequireDigit = true;
         options.Password.RequireUppercase = true;
@@ -46,7 +47,8 @@ builder.Services
 
 builder.Services.ConfigureApplicationCookie(options =>
 {
-    options.Cookie.Name = "sukoondesk.session";
+    options.Cookie.Name = SessionArea.SocietyCookie;
+    options.CookieManager = new AreaCookieManager();
     options.Cookie.HttpOnly = true;
     options.Cookie.SameSite = SameSiteMode.Lax;
     options.Cookie.SecurePolicy = builder.Environment.IsDevelopment() ? CookieSecurePolicy.SameAsRequest : CookieSecurePolicy.Always;
@@ -93,6 +95,10 @@ builder.Services.AddHttpClient<IEmailSender, EmailSender>(client => client.Timeo
 builder.Services.Configure<WhatsAppOptions>(builder.Configuration.GetSection("WhatsApp"));
 builder.Services.AddHttpClient<IWhatsAppSender, WhatsAppSender>(client => client.Timeout = TimeSpan.FromSeconds(20));
 builder.Services.AddScoped<NotificationDispatcher>();
+builder.Services.AddScoped<SukoonDesk.Api.Complaints.ComplaintNotifier>();
+builder.Services.AddScoped<SukoonDesk.Api.Complaints.ComplaintModeration>();
+builder.Services.AddScoped<SukoonDesk.Api.Complaints.ComplaintLifecycle>();
+if (!args.Contains("reset-data")) builder.Services.AddHostedService<SukoonDesk.Api.Complaints.ComplaintMaintenanceService>();
 builder.Services.Configure<StorageOptions>(builder.Configuration.GetSection("Storage"));
 if ((builder.Configuration["Storage:Provider"] ?? "Local").Equals("S3", StringComparison.OrdinalIgnoreCase))
     builder.Services.AddSingleton<IFileStorage, S3FileStorage>();
@@ -128,10 +134,19 @@ builder.Services.AddCors(options => options.AddDefaultPolicy(policy => policy
 
 var app = builder.Build();
 
-app.UseForwardedHeaders(new ForwardedHeadersOptions
+// Behind a hosting proxy (Render, a load balancer) the client address and HTTPS arrive in forwarded headers.
+// Trust the nearest proxy outside Development so rate limits apply per visitor and cookies are marked secure.
+var forwarded = new ForwardedHeadersOptions
 {
-    ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto
-});
+    ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto,
+    ForwardLimit = 1
+};
+if (!app.Environment.IsDevelopment())
+{
+    forwarded.KnownIPNetworks.Clear();
+    forwarded.KnownProxies.Clear();
+}
+app.UseForwardedHeaders(forwarded);
 
 await using (var scope = app.Services.CreateAsyncScope())
 {
@@ -147,7 +162,22 @@ await using (var scope = app.Services.CreateAsyncScope())
     }
     await SeedData.EnsureSeededAsync(db);
     await SeedData.EnsureTenantOperationalRolesAsync(db);
+    await SeedData.EnsureTenantComplaintSettingsAsync(db);
     await PlatformAdminSeeder.EnsureSeededAsync(scope.ServiceProvider, builder.Configuration, app.Environment);
+
+    if (args.Contains("reset-data"))
+    {
+        if (!args.Contains("--confirm"))
+        {
+            var tenants = await db.Tenants.CountAsync();
+            Console.WriteLine($"reset-data would delete every society except the platform administrator's ({tenants} societies in the database now), plus their users, complaints and files. Re-run with --confirm to proceed.");
+            Environment.Exit(1);
+        }
+        var result = await DataReset.RunAsync(db, scope.ServiceProvider.GetRequiredService<IFileStorage>(),
+            scope.ServiceProvider.GetRequiredService<ILoggerFactory>().CreateLogger("DataReset"), CancellationToken.None);
+        Console.WriteLine($"reset-data complete: {result.TenantsDeleted} societies and {result.UsersDeleted} users deleted.");
+        return;
+    }
 }
 
 if (app.Environment.IsDevelopment())
@@ -165,8 +195,8 @@ app.Use(async (context, next) =>
     context.Response.Headers.XContentTypeOptions = "nosniff";
     context.Response.Headers.XFrameOptions = "DENY";
     context.Response.Headers["Referrer-Policy"] = "strict-origin-when-cross-origin";
-    context.Response.Headers.ContentSecurityPolicy = "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; font-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
-    context.Response.Headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()";
+    context.Response.Headers.ContentSecurityPolicy = "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; script-src 'self'; connect-src 'self'; font-src 'self' https://fonts.gstatic.com; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
+    context.Response.Headers["Permissions-Policy"] = "camera=(self), microphone=(self), geolocation=()";
     await next();
 });
 app.UseCors();
@@ -208,6 +238,8 @@ app.MapDashboardEndpoints();
 app.MapComplaintEndpoints();
 app.MapOperationsAdminEndpoints();
 app.MapProjectEndpoints();
+app.MapBlockEndpoints();
+app.MapPublicConfig();
 app.MapInsightEndpoints();
 app.MapPublicEndpoints();
 
