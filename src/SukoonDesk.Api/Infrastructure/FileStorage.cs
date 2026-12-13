@@ -119,8 +119,9 @@ public sealed class S3FileStorage : IFileStorage, IDisposable
         do
         {
             var page = await _client.ListObjectsV2Async(new ListObjectsV2Request { BucketName = _options.Bucket, Prefix = prefix, ContinuationToken = token }, cancellationToken);
-            if (page.S3Objects.Count > 0)
-                await _client.DeleteObjectsAsync(new DeleteObjectsRequest { BucketName = _options.Bucket, Objects = page.S3Objects.Select(x => new KeyVersion { Key = x.Key }).ToList() }, cancellationToken);
+            // AWS SDK v4 returns null, not an empty list, when nothing matches the prefix.
+            if (page.S3Objects is { Count: > 0 } objects)
+                await _client.DeleteObjectsAsync(new DeleteObjectsRequest { BucketName = _options.Bucket, Objects = objects.Select(x => new KeyVersion { Key = x.Key }).ToList() }, cancellationToken);
             token = page.IsTruncated == true ? page.NextContinuationToken : null;
         } while (token is not null);
     }

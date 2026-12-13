@@ -1,7 +1,7 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, ChevronRight, Filter, MapPin, MessageCircle, MessageSquarePlus, Plus, Search, X } from 'lucide-react'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { api, ApiError } from '../lib/api'
 import type { ComplaintCategory, ComplaintSummary } from '../lib/types'
 import { shortDate, statusLabel, whatsAppHref } from '../lib/format'
@@ -14,7 +14,19 @@ const emptyDraft: Draft = { title: '', description: '', location: '', categoryId
 
 export function ComplaintsPage() {
   const navigate = useNavigate()
+  const location = useLocation()
   const queryClient = useQueryClient()
+  // A message handed over by the page we came from, e.g. "Complaint CMP-… deleted."
+  const [notice, setNotice] = useState<string>(() => (location.state as { notice?: string } | null)?.notice ?? '')
+  useEffect(() => {
+    if (!(location.state as { notice?: string } | null)?.notice) return
+    navigate(location.pathname + location.search, { replace: true, state: null }) // so a refresh does not repeat it
+  }, [location.state, location.pathname, location.search, navigate])
+  useEffect(() => {
+    if (!notice) return
+    const timer = window.setTimeout(() => setNotice(''), 6000)
+    return () => window.clearTimeout(timer)
+  }, [notice])
   const { hasPermission } = useAuth()
   const [searchParams, setSearchParams] = useSearchParams()
   const canApprove = hasPermission('complaints.approve')
@@ -38,6 +50,7 @@ export function ComplaintsPage() {
   const canCreate = hasPermission('complaints.create')
 
   return <>
+    {notice && <div className="form-alert success page-notice" role="status"><span>{notice}</span><button type="button" className="icon-button" aria-label="Dismiss" onClick={() => setNotice('')}><X size={16} /></button></div>}
     <div className="page-heading"><div><p className="breadcrumb">Operations / Complaints</p><h1>Complaint workspace</h1><p>Receive, assign, and resolve every community concern from one queue.</p></div>{canCreate && <button className="button button-primary" onClick={() => setDraft(emptyDraft)}><MessageSquarePlus size={18} /> New complaint</button>}</div>
     {canApprove && <div className="segmented-tabs" role="tablist"><button role="tab" aria-selected={view === 'all'} className={view === 'all' ? 'active' : ''} onClick={() => setView('all')}>All complaints</button><button role="tab" aria-selected={view === 'queue'} className={view === 'queue' ? 'active' : ''} onClick={() => setView('queue')}>Awaiting approval{!!queue.data?.total && <span className="tab-count">{queue.data.total}</span>}</button></div>}
     {assigneeId && <div className="filter-note">Showing complaints assigned to one supervisor. <button className="link-button" onClick={() => setSearchParams({})}>Show everyone’s</button></div>}
