@@ -1,7 +1,9 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { LanguageSwitcher } from './LanguageSwitcher'
 
 export type LanguageCode = 'en' | 'ur'
+
+/** The language menu is hidden for now; the resident pages already show English with Urdu. Set to true to bring it back. */
+export const languageSwitchEnabled = false
 
 export const supportedLanguages = [
   { code: 'en' as const, label: 'English', nativeLabel: 'English', flag: '🇬🇧', direction: 'ltr' as const },
@@ -9,6 +11,11 @@ export const supportedLanguages = [
 ]
 
 const ur: Record<string, string> = {
+  'Preparing your workspace…': 'آپ کا ورک اسپیس تیار ہو رہا ہے…',
+  'Track my complaints': 'میری شکایات دیکھیں',
+  'Complaint rules': 'شکایت کے قواعد',
+  'Complaint desk': 'شکایت ڈیسک',
+  'Blocks & routing': 'بلاکس اور روٹنگ',
   'SukoonDesk': 'سکون ڈیسک',
   'Every concern, resolved.': 'ہر شکایت، حل شدہ۔',
   'Overview': 'جائزہ',
@@ -88,8 +95,6 @@ const ur: Record<string, string> = {
   'Lift maintenance · Tower A': 'لفٹ کی دیکھ بھال · ٹاور A',
   'In progress': 'زیرِ کارروائی',
   'Privacy': 'رازداری',
-  'Developed by Codeloom': 'کوڈلوم کی تیار کردہ',
-  '© 2026 SukoonDesk. Every concern, resolved. · Developed by Codeloom': '© 2026 سکون ڈیسک۔ ہر شکایت، حل شدہ۔ · کوڈلوم کی تیار کردہ',
 
   'Find your society': 'اپنی سوسائٹی تلاش کریں',
   'Find your society complaint desk': 'اپنی سوسائٹی کا شکایت ڈیسک تلاش کریں',
@@ -144,7 +149,6 @@ const ur: Record<string, string> = {
   'By continuing, you agree to our': 'جاری رکھنے سے آپ ہماری',
   'Terms': 'شرائط',
   'Privacy Policy': 'رازداری پالیسی',
-  'Developed by Codeloom.': 'کوڈلوم کی تیار کردہ۔',
   'Trusted workflows for thoughtful communities.': 'ذمہ دار کمیونٹیز کے لیے قابلِ اعتماد نظام۔',
 
   'Community overview': 'کمیونٹی جائزہ',
@@ -616,7 +620,8 @@ function localizeElement(root: ParentNode, language: LanguageCode) {
   let node = walker.nextNode()
   while (node) {
     const parent = node.parentElement
-    if (parent && !['SCRIPT', 'STYLE', 'CODE', 'PRE'].includes(parent.tagName)) {
+    // translate="no" marks text that is already shown in both languages, such as the bilingual complaint rules.
+    if (parent && !['SCRIPT', 'STYLE', 'CODE', 'PRE'].includes(parent.tagName) && !parent.closest('[translate="no"]')) {
       const current = node.nodeValue ?? ''
       const translated = translateValue(current, language)
       if (translated !== current) node.nodeValue = translated
@@ -635,13 +640,12 @@ function localizeElement(root: ParentNode, language: LanguageCode) {
 }
 
 export function I18nProvider({ children }: { children: ReactNode }) {
-  const [language, setLanguageState] = useState<LanguageCode>(() => window.localStorage.getItem('sukoondesk.language') === 'ur' ? 'ur' : 'en')
+  const [language, setLanguageState] = useState<LanguageCode>(() => languageSwitchEnabled && window.localStorage.getItem('sukoondesk.language') === 'ur' ? 'ur' : 'en')
   const selected = supportedLanguages.find(item => item.code === language)!
 
   useEffect(() => {
     document.documentElement.lang = language === 'ur' ? 'ur-PK' : 'en'
     document.documentElement.dir = selected.direction
-    document.title = language === 'ur' ? 'سکون ڈیسک — ہر شکایت، حل شدہ' : 'SukoonDesk — Every concern, resolved.'
     const apply = (target: ParentNode = document.body) => localizeElement(target, language)
     const frame = window.requestAnimationFrame(() => apply())
     const observer = new MutationObserver(mutations => {
@@ -665,7 +669,7 @@ export function I18nProvider({ children }: { children: ReactNode }) {
     t: text => translateCore(text, language),
   }), [language])
 
-  return <I18nContext.Provider value={value}>{children}<LanguageSwitcher /></I18nContext.Provider>
+  return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>
 }
 
 export function useI18n() {

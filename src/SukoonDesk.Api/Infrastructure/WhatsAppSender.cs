@@ -83,9 +83,11 @@ public sealed class NotificationDispatcher(
             try
             {
                 var safeTitle = System.Net.WebUtility.HtmlEncode(title);
-                var safeMessage = System.Net.WebUtility.HtmlEncode(message);
-                await emailSender.SendAsync(email, $"SukoonDesk — {title}",
-                    $"<div style=\"font-family:Arial,sans-serif;max-width:580px;margin:auto;color:#0f2f3a\"><div style=\"background:#155e75;color:white;padding:24px 28px;border-radius:16px 16px 0 0\"><h1 style=\"margin:0\">SukoonDesk</h1></div><div style=\"border:1px solid #dbe5e8;border-top:0;padding:28px;border-radius:0 0 16px 16px\"><h2>{safeTitle}</h2><p style=\"line-height:1.6\">{safeMessage}</p></div></div>", cancellationToken);
+                var safeMessage = System.Net.WebUtility.HtmlEncode(message).Replace("\n", "<br>");
+                var societyName = await db.Tenants.AsNoTracking().Where(x => x.Id == tenantId).Select(x => x.Name).SingleOrDefaultAsync(cancellationToken) ?? "SukoonDesk";
+                var safeSociety = System.Net.WebUtility.HtmlEncode(societyName);
+                await emailSender.SendAsync(email, $"{societyName} — {title}",
+                    $"<div style=\"font-family:Arial,sans-serif;max-width:580px;margin:auto;color:#0f2f3a\"><div style=\"background:#155e75;color:white;padding:24px 28px;border-radius:16px 16px 0 0\"><h1 style=\"margin:0\">{safeSociety}</h1></div><div style=\"border:1px solid #dbe5e8;border-top:0;padding:28px;border-radius:0 0 16px 16px\"><h2>{safeTitle}</h2><p style=\"line-height:1.6\">{safeMessage}</p></div></div>", cancellationToken);
             }
             catch (Exception exception) { logger.LogWarning(exception, "Email notification delivery failed for membership {MembershipId}", membershipId); }
         }

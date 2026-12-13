@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using SukoonDesk.Api.Infrastructure;
 
@@ -12,6 +13,8 @@ public static class PlatformAdminEndpoints
         group.MapGet("/dashboard", DashboardAsync);
         group.MapPut("/tenants/{id:guid}/status", UpdateTenantStatusAsync);
         group.MapPut("/tenants/{id:guid}/subscription", UpdateSubscriptionAsync);
+        group.MapPost("/tenants/{id:guid}/open", OpenTenantAsync);
+        group.MapPost("/return", ReturnToPlatformAsync);
         return app;
     }
 
@@ -19,14 +22,15 @@ public static class PlatformAdminEndpoints
     {
         if (!await IsPlatformAdminAsync(principal, db, configuration)) return Results.Forbid();
         var platformTenantSlug = PlatformTenantSlug(configuration);
+        var moderation = Complaints.ComplaintRules.ModerationStatuses;
         var tenants = (await db.Tenants.AsNoTracking().Where(x => x.Slug != platformTenantSlug).Select(tenant => new
         {
             tenant.Id, tenant.Name, tenant.Slug, tenant.IsActive, tenant.CreatedAt,
             tenant.SubscriptionPlan, tenant.SubscriptionStatus, tenant.TrialEndsAt, tenant.SubscriptionEndsAt,
             tenant.ResidentLimit, tenant.StaffLimit, tenant.MonthlyComplaintLimit, tenant.BillingNotes,
-            memberCount = db.TenantMemberships.Count(x => x.TenantId == tenant.Id && x.Status != Domain.MembershipStatus.Deleted),
-            complaintCount = db.Complaints.Count(x => x.TenantId == tenant.Id),
-            openComplaintCount = db.Complaints.Count(x => x.TenantId == tenant.Id && x.Status != Domain.ComplaintStatus.Resolved && x.Status != Domain.ComplaintStatus.Closed && x.Status != Domain.ComplaintStatus.Cancelled),
+            memberCount = db.TenantMemberships.Count(x => x.TenantId == tenant.Id && x.Status != Domain.MembershipStatus.Deleted && !x.User.IsPlatformAdmin),
+            complaintCount = db.Complaints.Count(x => x.TenantId == tenant.Id && !moderation.Contains(x.Status)),
+            openComplaintCount = db.Complaints.Count(x => x.TenantId == tenant.Id && !moderation.Contains(x.Status) && x.Status != Domain.ComplaintStatus.Resolved && x.Status != Domain.ComplaintStatus.Closed && x.Status != Domain.ComplaintStatus.Cancelled),
             administrator = db.MembershipRoles.Where(x => x.Membership.TenantId == tenant.Id && x.Role.Name == "Society Administrator").Select(x => new { x.Membership.User.DisplayName, x.Membership.User.Email }).FirstOrDefault()
         }).ToListAsync()).OrderByDescending(x => x.CreatedAt).ToList();
         return Results.Ok(new
@@ -82,6 +86,37 @@ public static class PlatformAdminEndpoints
         tenant.IsActive = request.Status is not Domain.SubscriptionStatus.Suspended and not Domain.SubscriptionStatus.Expired;
         await db.SaveChangesAsync();
         return Results.Ok(new { message = "Subscription and allowance settings updated." });
+    }
+
+    /// <summary>Switches the platform session into a society, as its administrator.</summary>
+    private static async Task<IResult> OpenTenantAsync(Guid id, ClaimsPrincipal principal, AppDbContext db, IConfiguration configuration,
+        SignInManager<Domain.ApplicationUser> signInManager, CancellationToken ct)
+    {
+        if (!await IsPlatformAdminAsync(principal, db, configuration)) return Results.Forbid();
+        var tenant = await db.Tenants.SingleOrDefaultAsync(x => x.Id == id, ct);
+        if (tenant is null || tenant.Slug == PlatformTenantSlug(configuration)) return Results.NotFound();
+        if (!tenant.IsActive || !TenantAccess.IsAvailable(tenant))
+            return Results.BadRequest(new { message = "Activate this society and its subscription before opening it." });
+        var userId = Guid.Parse(principal.FindFirstValue(ClaimTypes.NameIdentifier)!);
+        var membership = await Security.SupportAccess.EnsureMembershipAsync(db, userId, tenant.Id, ct);
+        var user = await db.Users.SingleAsync(x => x.Id == userId, ct);
+        await signInManager.SignOutAsync();
+        await AuthEndpoints.SignInForTenantAsync(signInManager, user, tenant, membership);
+        return Results.Ok(await AuthEndpoints.BuildCurrentUserAsync(db, userId, tenant.Id, configuration));
+    }
+
+    private static async Task<IResult> ReturnToPlatformAsync(ClaimsPrincipal principal, AppDbContext db, IConfiguration configuration,
+        SignInManager<Domain.ApplicationUser> signInManager, CancellationToken ct)
+    {
+        if (!await IsPlatformAdminAsync(principal, db, configuration)) return Results.Forbid();
+        var userId = Guid.Parse(principal.FindFirstValue(ClaimTypes.NameIdentifier)!);
+        var slug = PlatformTenantSlug(configuration);
+        var membership = await db.TenantMemberships.Include(x => x.Tenant).Include(x => x.User)
+            .SingleOrDefaultAsync(x => x.UserId == userId && x.Tenant.Slug == slug && x.Status == Domain.MembershipStatus.Active, ct);
+        if (membership is null) return Results.NotFound();
+        await signInManager.SignOutAsync();
+        await AuthEndpoints.SignInForTenantAsync(signInManager, membership.User, membership.Tenant, membership);
+        return Results.Ok(await AuthEndpoints.BuildCurrentUserAsync(db, userId, membership.TenantId, configuration));
     }
 
     internal static async Task<bool> IsPlatformAdminAsync(ClaimsPrincipal principal, AppDbContext db, IConfiguration configuration)

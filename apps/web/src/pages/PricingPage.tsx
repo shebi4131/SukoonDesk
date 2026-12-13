@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { ArrowLeft, Check, Mail, MessageCircle, ShieldCheck, Sparkles } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { Brand } from '../components/Brand'
+import { DeveloperCredit } from '../components/DeveloperCredit'
 
 type Billing = 'monthly' | 'annual' | 'lifetime'
 const monthly = [
@@ -31,6 +32,6 @@ export function PricingPage() {
       <section className="pricing-notes"><article><ShieldCheck /><div><h3>Setup & onboarding</h3><p>Remote setup and basic onboarding can be included. On-site training, custom migration and integrations are quoted separately.</p></div></article><article><Sparkles /><div><h3>Ownership support</h3><p>One-time licenses exclude hosting and include the agreed launch period. Optional annual maintenance is typically 18–22% of license value.</p></div></article></section>
       <section className="pricing-contact"><div><span>Need a tailored plan?</span><h2>Let’s price SukoonDesk for your society.</h2><p>Tell us your resident count, staff size, projects and preferred deployment. We’ll send a clear quotation.</p></div><div><a className="button button-light" href="mailto:shoaibahmed4131@gmail.com?subject=SukoonDesk%20quotation"><Mail /> Email quotation request</a><a className="button whatsapp-button" target="_blank" rel="noreferrer" href={`https://wa.me/923066330833?text=${quote('custom')}`}><MessageCircle /> WhatsApp us</a></div></section>
     </main>
-    <footer><Brand /><span>Prices exclude applicable taxes and third-party usage charges.</span><div><Link to="/terms">Terms</Link><Link to="/privacy">Privacy</Link><span>Developed by Codeloom</span></div></footer>
+    <footer><Brand /><span>Prices exclude applicable taxes and third-party usage charges.</span><div><Link to="/terms">Terms</Link><Link to="/privacy">Privacy</Link><DeveloperCredit /></div></footer>
   </div>
 }

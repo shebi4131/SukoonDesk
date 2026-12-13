@@ -1,6 +1,6 @@
 import { useEffect, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { api, ApiError } from '../lib/api'
+import { api, ApiError, setSessionArea } from '../lib/api'
 import type { CurrentUser } from '../lib/types'
 import { LoadingScreen } from '../components/LoadingScreen'
 
@@ -36,6 +36,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     },
     signOut: async () => {
       await api<void>('/api/auth/sign-out', { method: 'POST' })
+      setSessionArea(null)
       await queryClient.cancelQueries()
       queryClient.removeQueries({ predicate: query => query.queryKey[0] !== 'auth' })
       queryClient.setQueryData(['auth', 'me'], null)

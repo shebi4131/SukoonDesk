@@ -8,6 +8,8 @@ services:
     envVars:
       - key: ASPNETCORE_ENVIRONMENT
         value: Production
+      - key: SingleSociety__Slug
+        value: fechs
       - key: Database__Provider
         value: Postgres
       - key: ConnectionStrings__Postgres
@@ -19,7 +21,7 @@ services:
       - key: Email__FromEmail
         sync: false
       - key: Email__FromName
-        value: SukoonDesk Support
+        value: FECHS Complaint Desk
       - key: Storage__Provider
         value: S3
       - key: Storage__ServiceUrl

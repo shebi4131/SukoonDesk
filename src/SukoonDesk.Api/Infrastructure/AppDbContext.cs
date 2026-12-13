@@ -14,6 +14,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<TenantMembership> TenantMemberships => Set<TenantMembership>();
     public DbSet<PublicMember> PublicMembers => Set<PublicMember>();
     public DbSet<TenantProject> TenantProjects => Set<TenantProject>();
+    public DbSet<Block> Blocks => Set<Block>();
     public DbSet<TenantRole> TenantRoles => Set<TenantRole>();
     public DbSet<Permission> Permissions => Set<Permission>();
     public DbSet<RolePermission> RolePermissions => Set<RolePermission>();
@@ -31,6 +32,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
+        builder.Entity<ApplicationUser>().Property(x => x.Cnic).HasMaxLength(13);
+        builder.Entity<ApplicationUser>().HasIndex(x => x.Cnic).IsUnique();
         builder.Entity<Tenant>().HasIndex(x => x.Slug).IsUnique();
         builder.Entity<Tenant>().Property(x => x.Name).HasMaxLength(160);
         builder.Entity<Tenant>().Property(x => x.Slug).HasMaxLength(80);
@@ -45,6 +48,13 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
         builder.Entity<TenantProject>().Property(x => x.Code).HasMaxLength(30);
         builder.Entity<PublicMember>().HasOne(x => x.Membership).WithOne().HasForeignKey<PublicMember>(x => x.MembershipId).OnDelete(DeleteBehavior.Cascade);
         builder.Entity<PublicMember>().HasOne(x => x.Project).WithMany().HasForeignKey(x => x.ProjectId).OnDelete(DeleteBehavior.SetNull);
+        builder.Entity<Block>().HasIndex(x => new { x.TenantId, x.ProjectId, x.Code }).IsUnique();
+        builder.Entity<Block>().Property(x => x.Name).HasMaxLength(80);
+        builder.Entity<Block>().Property(x => x.Code).HasMaxLength(30);
+        builder.Entity<Block>().HasOne(x => x.Project).WithMany().HasForeignKey(x => x.ProjectId).OnDelete(DeleteBehavior.Cascade);
+        builder.Entity<Block>().HasOne(x => x.SupervisorMembership).WithMany().HasForeignKey(x => x.SupervisorMembershipId).OnDelete(DeleteBehavior.SetNull);
+        builder.Entity<PublicMember>().HasOne(x => x.BlockRef).WithMany().HasForeignKey(x => x.BlockId).OnDelete(DeleteBehavior.SetNull);
+        builder.Entity<Complaint>().HasOne(x => x.Block).WithMany().HasForeignKey(x => x.BlockId).OnDelete(DeleteBehavior.SetNull);
         builder.Entity<TenantRole>().HasIndex(x => new { x.TenantId, x.Name }).IsUnique();
         builder.Entity<TenantRole>().Property(x => x.Name).HasMaxLength(100);
         builder.Entity<Permission>().HasIndex(x => x.Key).IsUnique();

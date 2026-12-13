@@ -14,3 +14,12 @@ export const whatsAppHref = (value: string, message = '') => {
   if (digits.startsWith('0')) digits = `92${digits.slice(1)}`
   return `https://wa.me/${digits}${message ? `?text=${encodeURIComponent(message)}` : ''}`
 }
+
+const statusLabels: Record<string, string> = {
+  Submitted: 'Submitted – awaiting approval', Acknowledged: 'Submitted – awaiting approval', Approved: 'Approved',
+  Assigned: 'Assigned', InProgress: 'In progress', WaitingOnResident: 'Waiting on resident', Resolved: 'Completed',
+  Closed: 'Closed', Reopened: 'Reopened', Rejected: 'Declined', Cancelled: 'Cancelled',
+}
+/** Resident-facing name for a complaint status. */
+export const statusLabel = (status: string) => statusLabels[status] ?? humanize(status)
+export const dateTime = (value: string) => new Intl.DateTimeFormat(locale(), { day: '2-digit', month: 'short', hour: 'numeric', minute: '2-digit' }).format(new Date(value))

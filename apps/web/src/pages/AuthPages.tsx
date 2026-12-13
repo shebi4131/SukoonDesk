@@ -6,9 +6,10 @@ import { ArrowLeft, Check, Eye, EyeOff } from 'lucide-react'
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { useState } from 'react'
 import { Brand } from '../components/Brand'
-import { api, ApiError } from '../lib/api'
+import { api, ApiError, setSessionArea } from '../lib/api'
 import type { CurrentUser } from '../lib/types'
 import { useAuth } from '../auth/auth-context'
+import { DeveloperCredit } from '../components/DeveloperCredit'
 
 const signInSchema = z.object({
   identifier: z.string().min(3, 'Enter your CNIC or email address.'),
@@ -43,7 +44,7 @@ function AuthLayout({ title, intro, children, quote, storyName = 'SukoonDesk Adm
         <Link to="/" className="back-link"><ArrowLeft size={17} /> Back to home</Link>
         <Brand />
         <div className="auth-form-wrap"><div className="auth-heading"><h1>{title}</h1>{intro && <p>{intro}</p>}</div>{children}</div>
-        <p className="auth-legal">By continuing, you agree to our <Link to="/terms">Terms</Link> and <Link to="/privacy">Privacy Policy</Link>. <span>Developed by Codeloom.</span></p>
+        <p className="auth-legal">By continuing, you agree to our <Link to="/terms">Terms</Link> and <Link to="/privacy">Privacy Policy</Link>. <DeveloperCredit period /></p>
       </div>
       <aside className="auth-story"><div className="auth-pattern" /><div className="story-card"><div className="story-icon"><Check /></div><blockquote>“{quote}”</blockquote><div><span className="story-avatar">{storyInitials}</span><p><strong>{storyName}</strong><small>{storyRole}</small></p></div></div><p className="story-caption">Trusted workflows for thoughtful communities.</p></aside>
     </div>
@@ -78,6 +79,7 @@ export function SignInPage() {
   const submit = async (values: SignInValues) => {
     setServerError('')
     try {
+      setSessionArea(platformMode ? 'platform' : 'society')
       await api<CurrentUser>('/api/auth/sign-in', { method: 'POST', body: JSON.stringify({ ...values, identifier: values.identifier.trim(), platformOnly: platformMode }) })
       const authenticatedUser = await api<CurrentUser>('/api/auth/me')
       completeSignIn(authenticatedUser)
@@ -107,7 +109,6 @@ export function SignInPage() {
       <label>Password<div className="password-input"><input {...register('password')} type={showPassword ? 'text' : 'password'} placeholder="Enter your password" /><button type="button" onClick={() => setShowPassword(x => !x)} aria-label="Toggle password">{showPassword ? <EyeOff size={18} /> : <Eye size={18} />}</button></div>{errors.password && <small className="field-error">{errors.password.message}</small>}</label>
       <div className="form-options"><label className="check-label"><input type="checkbox" {...register('rememberMe')} /> Keep me signed in</label><button type="button" className="link-button" onClick={() => setForgotOpen(true)}>Forgot password?</button></div>
       <button className="button button-primary button-block" disabled={isSubmitting}>{isSubmitting ? 'Signing in…' : 'Sign in'}</button>
-      {!platformMode && <p className="form-switch">New to SukoonDesk? <Link to="/sign-up">Create your society</Link></p>}
     </form>
   </AuthLayout>
 }

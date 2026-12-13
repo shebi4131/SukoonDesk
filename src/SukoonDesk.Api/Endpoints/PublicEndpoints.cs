@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using SukoonDesk.Api.Complaints;
 using SukoonDesk.Api.Domain;
 using SukoonDesk.Api.Infrastructure;
 
@@ -12,7 +13,6 @@ namespace SukoonDesk.Api.Endpoints;
 public static class PublicEndpoints
 {
     private const string CookieName = "sukoondesk.public";
-    private static readonly string[] AllowedImageTypes = ["image/jpeg", "image/png", "image/webp"];
 
     public static IEndpointRouteBuilder MapPublicEndpoints(this IEndpointRouteBuilder app)
     {
@@ -25,10 +25,15 @@ public static class PublicEndpoints
         group.MapPost("/societies/{slug}/sign-in", SignInAsync);
         group.MapPost("/sign-out", SignOut);
         group.MapGet("/me", MeAsync);
+        group.MapPut("/me/block", SetBlockAsync);
         group.MapGet("/complaints", ListAsync);
+        group.MapGet("/notifications", ListNotificationsAsync);
+        group.MapPost("/notifications/read-all", ReadAllNotificationsAsync);
         group.MapPost("/complaints", CreateComplaintAsync);
         group.MapGet("/complaints/{number}", GetComplaintAsync);
         group.MapPost("/complaints/{number}/comments", AddCommentAsync);
+        group.MapPost("/complaints/{number}/confirm", ConfirmAsync);
+        group.MapPost("/complaints/{number}/not-resolved", NotResolvedAsync);
         group.MapPost("/complaints/{number}/attachments", UploadComplaintAttachmentAsync).DisableAntiforgery();
         group.MapPost("/complaints/{number}/comments/{commentId:guid}/attachments", UploadCommentAttachmentAsync).DisableAntiforgery();
         app.MapGet("/api/files/{id:guid}", DownloadAttachmentAsync).AllowAnonymous();
@@ -63,7 +68,11 @@ public static class PublicEndpoints
         var categories = await db.ComplaintCategories.AsNoTracking().Where(x => x.TenantId == tenant.Id && x.IsActive)
             .OrderBy(x => x.Name).Select(x => new { x.Id, x.Name, x.Description, x.Color, x.DefaultSlaHours }).ToListAsync();
         var projects = await db.TenantProjects.AsNoTracking().Where(x => x.TenantId == tenant.Id && x.IsActive)
-            .OrderBy(x => x.SortOrder).ThenBy(x => x.Name).Select(x => new { x.Id, x.Name, x.Code, x.Description }).ToListAsync();
+            .OrderBy(x => x.SortOrder).ThenBy(x => x.Name).Select(x => new
+            {
+                x.Id, x.Name, x.Code, x.Description,
+                blocks = db.Blocks.Where(b => b.ProjectId == x.Id && b.IsActive).OrderBy(b => b.SortOrder).ThenBy(b => b.Name).Select(b => new { b.Id, b.Name, b.Code }).ToList()
+            }).ToListAsync();
         return Results.Ok(new { tenant.Id, tenant.Name, tenant.Slug, categories, projects });
     }
 
@@ -102,6 +111,8 @@ public static class PublicEndpoints
             ? await db.TenantProjects.SingleOrDefaultAsync(x => x.Id == request.ProjectId && x.TenantId == tenant.Id && x.IsActive)
             : null;
         if (project is null) errors["projectId"] = ["Select a valid project or phase."];
+        var block = await BlockService.FindForRegistrationAsync(db, tenant.Id, project?.Id, request.BlockId);
+        if (block is null) errors["blockId"] = ["Select your block."];
         if (!request.NotifyByEmail && !request.NotifyByWhatsApp) errors["notifications"] = ["Select at least one update channel."];
         if (string.IsNullOrWhiteSpace(request.Password)) errors["password"] = ["Password is required."];
         if (errors.Count > 0) return Results.ValidationProblem(errors);
@@ -122,12 +133,12 @@ public static class PublicEndpoints
             await transaction.RollbackAsync();
             return Results.ValidationProblem(result.Errors.GroupBy(x => x.Code).ToDictionary(x => x.Key, x => x.Select(e => e.Description).ToArray()));
         }
-        var membership = new TenantMembership { TenantId = tenant.Id, UserId = user.Id, Status = MembershipStatus.Pending, UnitLabel = Address(plotNo, streetNo, request.Block, project!.Name) };
+        var membership = new TenantMembership { TenantId = tenant.Id, UserId = user.Id, Status = MembershipStatus.Pending, UnitLabel = Address(plotNo, streetNo, block!.Name, project!.Name) };
         var member = new PublicMember
         {
             TenantId = tenant.Id, Membership = membership, Cnic = cnic, FullName = fullName,
             Phone = phone, WhatsAppNumber = whatsappNumber, Email = email, PlotNo = plotNo, StreetNo = streetNo,
-            Block = request.Block?.Trim() ?? string.Empty, ProjectId = project.Id,
+            Block = block.Name, BlockId = block.Id, ProjectId = project.Id,
             NotifyByEmail = request.NotifyByEmail, NotifyByWhatsApp = request.NotifyByWhatsApp
         };
         db.PublicMembers.Add(member);
@@ -163,9 +174,9 @@ public static class PublicEndpoints
         var member = members[0];
         if (member.Membership.Status == MembershipStatus.Pending)
             return Results.Json(new { message = "Your registration is awaiting administrator approval. Accounts are normally activated within 1 hour." }, statusCode: StatusCodes.Status403Forbidden);
-        if (member.Membership.Status == MembershipStatus.Suspended)
+        if (member.Membership.Status == MembershipStatus.Suspended && !CanUsePortal(member.Membership))
             return Results.Json(new { message = "Your account is temporarily suspended. Contact your society administrator." }, statusCode: StatusCodes.Status403Forbidden);
-        if (member.Membership.Status != MembershipStatus.Active || !TenantAccess.IsAvailable(member.Tenant) ||
+        if (!CanUsePortal(member.Membership) || !TenantAccess.IsAvailable(member.Tenant) ||
             !await userManager.CheckPasswordAsync(member.Membership.User, password)) return Results.Unauthorized();
         SetCookie(http, protection, member);
         return Results.Ok(MemberPayload(member, member.Tenant));
@@ -173,7 +184,7 @@ public static class PublicEndpoints
 
     private static IResult SignOut(HttpContext http)
     {
-        http.Response.Cookies.Delete(CookieName);
+        http.Response.Cookies.Delete(CookieName, new CookieOptions { HttpOnly = true, SameSite = SameSiteMode.Lax, Secure = http.Request.IsHttps });
         return Results.NoContent();
     }
 
@@ -181,6 +192,21 @@ public static class PublicEndpoints
     {
         var member = await CurrentMemberAsync(http, db, protection);
         return member is null ? Results.Unauthorized() : Results.Ok(MemberPayload(member, member.Tenant));
+    }
+
+    private static async Task<IResult> SetBlockAsync(PublicBlockRequest request, HttpContext http, AppDbContext db, IDataProtectionProvider protection)
+    {
+        var member = await CurrentMemberAsync(http, db, protection);
+        if (member is null) return Results.Unauthorized();
+        if (member.BlockId is not null) return Results.BadRequest(new { message = "Your block is already set. Contact the society administration to change it." });
+        var block = await BlockService.FindForRegistrationAsync(db, member.TenantId, request.ProjectId, request.BlockId);
+        if (block is null) return Results.BadRequest(new { message = "Select a valid block in your phase." });
+        var tracked = await db.PublicMembers.SingleAsync(x => x.Id == member.Id);
+        tracked.BlockId = block.Id;
+        tracked.Block = block.Name;
+        tracked.ProjectId = block.ProjectId;
+        await db.SaveChangesAsync();
+        return Results.NoContent();
     }
 
     private static async Task<IResult> ListAsync(HttpContext http, AppDbContext db, IDataProtectionProvider protection)
@@ -197,55 +223,87 @@ public static class PublicEndpoints
         return Results.Ok(items);
     }
 
-    private static async Task<IResult> CreateComplaintAsync(PublicComplaintRequest request, HttpContext http, AppDbContext db, IDataProtectionProvider protection, NotificationDispatcher notifications, CancellationToken cancellationToken)
+    private static async Task<IResult> CreateComplaintAsync(PublicComplaintRequest request, HttpContext http, AppDbContext db, IDataProtectionProvider protection, ComplaintModeration moderation, CancellationToken cancellationToken)
     {
         var member = await CurrentMemberAsync(http, db, protection);
         if (member is null) return Results.Unauthorized();
-        var now = DateTimeOffset.UtcNow;
-        if (await TenantAccess.MonthlyComplaintCountAsync(db, member.TenantId, now, cancellationToken) >= member.Tenant.MonthlyComplaintLimit)
+        if (SuspendedMessage(member) is { } suspended) return Results.Json(new { message = suspended }, statusCode: StatusCodes.Status403Forbidden);
+        if (await TenantAccess.MonthlyComplaintCountAsync(db, member.TenantId, DateTimeOffset.UtcNow, cancellationToken) >= member.Tenant.MonthlyComplaintLimit)
             return Results.Problem("This society has reached its monthly complaint allowance.", statusCode: StatusCodes.Status403Forbidden);
-        var category = await db.ComplaintCategories.SingleOrDefaultAsync(x => x.Id == request.CategoryId && x.TenantId == member.TenantId && x.IsActive);
-        if (category is null) return Results.ValidationProblem(new Dictionary<string, string[]> { ["categoryId"] = ["Select a valid category."] });
-        if (string.IsNullOrWhiteSpace(request.Title) || string.IsNullOrWhiteSpace(request.Description))
-            return Results.ValidationProblem(new Dictionary<string, string[]> { ["complaint"] = ["Title and description are required."] });
-
-        var number = await UniqueNumberAsync(db, member.TenantId);
-        var location = string.IsNullOrWhiteSpace(request.Location) ? Address(member) : request.Location.Trim();
-        var rule = await db.AssignmentRules.Where(x => x.TenantId == member.TenantId && x.IsActive &&
-                (x.CategoryId == null || x.CategoryId == category.Id) && (x.LocationContains == "" || location.Contains(x.LocationContains)))
-            .OrderBy(x => x.Order).FirstOrDefaultAsync();
-        var complaint = new Complaint
-        {
-            TenantId = member.TenantId, Number = number, Title = request.Title.Trim(), Description = request.Description.Trim(),
-            Location = location, CategoryId = category.Id, Priority = request.Priority ?? category.DefaultPriority,
-            CreatedByMembershipId = member.MembershipId, AssignedToMembershipId = rule?.SupervisorMembershipId,
-            Status = rule is null ? ComplaintStatus.Submitted : ComplaintStatus.Assigned, DueAt = now.AddHours(category.DefaultSlaHours)
-        };
-        db.Complaints.Add(complaint);
-        db.ComplaintStatusEvents.Add(new ComplaintStatusEvent
-        {
-            TenantId = member.TenantId, Complaint = complaint, ToStatus = complaint.Status,
-            ChangedByMembershipId = member.MembershipId, Note = rule is null ? "Complaint submitted through the public desk" : $"Automatically assigned by rule: {rule.Name}"
-        });
-        if (rule is not null)
-            await notifications.NotifyAsync(member.TenantId, rule.SupervisorMembershipId, "New public complaint assigned", $"{number}: {complaint.Title}", "assignment", $"/app/complaints/{complaint.Id}", true, true, cancellationToken);
-        await db.SaveChangesAsync();
-        return Results.Created($"/api/public/complaints/{number}", new { complaint.Number, complaint.Id, message = "Complaint registered successfully. Save this number to track progress." });
+        var result = await moderation.SubmitAsync(member, request, cancellationToken);
+        if (result.Error is not null) return Results.BadRequest(new { message = result.Error });
+        var complaint = result.Complaint!;
+        return Results.Created($"/api/public/complaints/{complaint.Number}", new { complaint.Number, complaint.Id, message = "Complaint submitted. It will be reviewed by the society administration before it is assigned." });
     }
 
-    private static async Task<IResult> GetComplaintAsync(string number, HttpContext http, AppDbContext db, IDataProtectionProvider protection)
+    private static async Task<IResult> ConfirmAsync(string number, HttpContext http, AppDbContext db, IDataProtectionProvider protection, ComplaintLifecycle lifecycle, CancellationToken cancellationToken)
     {
         var member = await CurrentMemberAsync(http, db, protection);
         if (member is null) return Results.Unauthorized();
+        var complaint = await db.Complaints.SingleOrDefaultAsync(x => x.TenantId == member.TenantId && x.Number == number && x.CreatedByMembershipId == member.MembershipId, cancellationToken);
+        if (complaint is null) return Results.NotFound();
+        var error = await lifecycle.ConfirmAsync(complaint, member.MembershipId, cancellationToken);
+        return error is null ? Results.NoContent() : Results.BadRequest(new { message = error });
+    }
+
+    private static async Task<IResult> NotResolvedAsync(string number, PublicCommentRequest request, HttpContext http, AppDbContext db, IDataProtectionProvider protection, ComplaintLifecycle lifecycle, CancellationToken cancellationToken)
+    {
+        var member = await CurrentMemberAsync(http, db, protection);
+        if (member is null) return Results.Unauthorized();
+        var complaint = await db.Complaints.SingleOrDefaultAsync(x => x.TenantId == member.TenantId && x.Number == number && x.CreatedByMembershipId == member.MembershipId, cancellationToken);
+        if (complaint is null) return Results.NotFound();
+        var error = await lifecycle.NotResolvedAsync(complaint, member.MembershipId, request.Body, cancellationToken);
+        return error is null ? Results.NoContent() : Results.BadRequest(new { message = error });
+    }
+
+    private static async Task<IResult> ListNotificationsAsync(HttpContext http, AppDbContext db, IDataProtectionProvider protection)
+    {
+        var member = await CurrentMemberAsync(http, db, protection);
+        if (member is null) return Results.Unauthorized();
+        var rows = await db.Notifications.AsNoTracking().Where(x => x.TenantId == member.TenantId && x.MembershipId == member.MembershipId).ToListAsync();
+        var items = rows.OrderByDescending(x => x.CreatedAt).Take(30).Select(x => new { x.Id, x.Title, x.Message, x.Type, x.Link, x.IsRead, x.CreatedAt }).ToList();
+        return Results.Ok(new { unreadCount = rows.Count(x => !x.IsRead), items });
+    }
+
+    private static async Task<IResult> ReadAllNotificationsAsync(HttpContext http, AppDbContext db, IDataProtectionProvider protection)
+    {
+        var member = await CurrentMemberAsync(http, db, protection);
+        if (member is null) return Results.Unauthorized();
+        await db.Notifications.Where(x => x.TenantId == member.TenantId && x.MembershipId == member.MembershipId && !x.IsRead)
+            .ExecuteUpdateAsync(x => x.SetProperty(n => n.IsRead, true));
+        return Results.NoContent();
+    }
+
+    /// <summary>Active members, and members on a timed (policy) suspension who may read but not post.</summary>
+    public static bool CanUsePortal(TenantMembership membership) =>
+        membership.Status == MembershipStatus.Active || (membership.Status == MembershipStatus.Suspended && membership.SuspendedUntil.HasValue);
+
+    internal static string? SuspendedMessage(PublicMember member) =>
+        member.Membership.Status == MembershipStatus.Suspended
+            ? $"Your account is suspended until {ComplaintNotifier.Local(member.Membership.SuspendedUntil ?? DateTimeOffset.UtcNow)}. {member.Membership.SuspensionReason}".Trim()
+            : null;
+
+    private static async Task<IResult> GetComplaintAsync(string number, HttpContext http, AppDbContext db, IDataProtectionProvider protection, ComplaintLifecycle lifecycle, CancellationToken cancellationToken)
+    {
+        var member = await CurrentMemberAsync(http, db, protection);
+        if (member is null) return Results.Unauthorized();
+        if (await db.Complaints.SingleOrDefaultAsync(x => x.TenantId == member.TenantId && x.Number == number && x.CreatedByMembershipId == member.MembershipId, cancellationToken) is { } tracked)
+            await lifecycle.AutoCloseIfDueAsync(tracked, DateTimeOffset.UtcNow, cancellationToken);
         var row = await db.Complaints.AsNoTracking().AsSplitQuery()
             .Where(x => x.TenantId == member.TenantId && x.Number == number && x.CreatedByMembershipId == member.MembershipId)
             .Include(x => x.Category).Include(x => x.Comments).ThenInclude(x => x.AuthorMembership).ThenInclude(x => x.User)
             .Include(x => x.Comments).ThenInclude(x => x.Attachments).Include(x => x.Attachments)
-            .Include(x => x.StatusHistory).SingleOrDefaultAsync();
+            .Include(x => x.StatusHistory).Include(x => x.Block)
+            .Include(x => x.AssignedToMembership).ThenInclude(x => x!.User).SingleOrDefaultAsync();
         if (row is null) return Results.NotFound(new { message = "Complaint not found for this member." });
+        var approved = !ComplaintRules.ModerationStatuses.Contains(row.Status);
         return Results.Ok(new
         {
             row.Number, row.Title, row.Description, row.Location, row.Priority, row.Status, row.DueAt, row.CreatedAt, row.UpdatedAt,
+            statusLabel = ComplaintRules.Label(row.Status), row.ApprovedAt, row.ResolvedAt, row.ClosedAt, row.DeclineReason,
+            block = row.Block == null ? null : row.Block.Name,
+            supervisor = approved && row.AssignedToMembership != null ? new { name = row.AssignedToMembership.User.DisplayName, phone = row.AssignedToMembership.User.PhoneNumber } : null,
+            autoCloseAt = await lifecycle.AutoCloseAtAsync(row, cancellationToken),
             category = row.Category.Name,
             attachments = row.Attachments.Where(x => x.CommentId == null).Select(AttachmentPayload),
             comments = row.Comments.Where(x => !x.IsInternal).OrderBy(x => x.CreatedAt).Select(x => new
@@ -257,17 +315,18 @@ public static class PublicEndpoints
         });
     }
 
-    private static async Task<IResult> AddCommentAsync(string number, PublicCommentRequest request, HttpContext http, AppDbContext db, IDataProtectionProvider protection)
+    private static async Task<IResult> AddCommentAsync(string number, PublicCommentRequest request, HttpContext http, AppDbContext db, IDataProtectionProvider protection, ComplaintNotifier notifier, CancellationToken cancellationToken)
     {
         var member = await CurrentMemberAsync(http, db, protection);
         if (member is null) return Results.Unauthorized();
+        if (SuspendedMessage(member) is { } suspended) return Results.Json(new { message = suspended }, statusCode: StatusCodes.Status403Forbidden);
         var complaint = await db.Complaints.SingleOrDefaultAsync(x => x.TenantId == member.TenantId && x.Number == number && x.CreatedByMembershipId == member.MembershipId);
         if (complaint is null) return Results.NotFound();
         if (string.IsNullOrWhiteSpace(request.Body)) return Results.BadRequest(new { message = "Reply cannot be empty." });
         var comment = new ComplaintComment { TenantId = member.TenantId, ComplaintId = complaint.Id, AuthorMembershipId = member.MembershipId, Body = request.Body.Trim() };
         db.ComplaintComments.Add(comment);
         complaint.UpdatedAt = DateTimeOffset.UtcNow;
-        if (complaint.AssignedToMembershipId.HasValue) ComplaintEndpoints.AddNotification(db, member.TenantId, complaint.AssignedToMembershipId.Value, "Member replied", $"{number}: {complaint.Title}", "info", $"/app/complaints/{complaint.Id}");
+        if (!ComplaintRules.ModerationStatuses.Contains(complaint.Status)) await notifier.ResidentReplyAsync(complaint, cancellationToken);
         await db.SaveChangesAsync();
         return Results.Created($"/api/public/complaints/{number}/comments/{comment.Id}", new { comment.Id });
     }
@@ -276,6 +335,7 @@ public static class PublicEndpoints
     {
         var member = await CurrentMemberAsync(http, db, protection);
         if (member is null) return Results.Unauthorized();
+        if (SuspendedMessage(member) is { } suspended) return Results.Json(new { message = suspended }, statusCode: StatusCodes.Status403Forbidden);
         var complaint = await db.Complaints.SingleOrDefaultAsync(x => x.TenantId == member.TenantId && x.Number == number && x.CreatedByMembershipId == member.MembershipId);
         return complaint is null ? Results.NotFound() : await SaveAttachmentAsync(file, complaint, null, member.MembershipId, db, storage, cancellationToken);
     }
@@ -284,6 +344,7 @@ public static class PublicEndpoints
     {
         var member = await CurrentMemberAsync(http, db, protection);
         if (member is null) return Results.Unauthorized();
+        if (SuspendedMessage(member) is { } suspended) return Results.Json(new { message = suspended }, statusCode: StatusCodes.Status403Forbidden);
         var complaint = await db.Complaints.SingleOrDefaultAsync(x => x.TenantId == member.TenantId && x.Number == number && x.CreatedByMembershipId == member.MembershipId);
         var comment = complaint is null ? null : await db.ComplaintComments.SingleOrDefaultAsync(x => x.Id == commentId && x.ComplaintId == complaint.Id && x.AuthorMembershipId == member.MembershipId);
         return complaint is null || comment is null ? Results.NotFound() : await SaveAttachmentAsync(file, complaint, comment.Id, member.MembershipId, db, storage, cancellationToken);
@@ -291,36 +352,24 @@ public static class PublicEndpoints
 
     internal static async Task<IResult> SaveAttachmentAsync(IFormFile file, Complaint complaint, Guid? commentId, Guid uploaderId, AppDbContext db, IFileStorage storage, CancellationToken cancellationToken)
     {
-        if (file.Length == 0 || file.Length > 8 * 1024 * 1024) return Results.BadRequest(new { message = "Images must be between 1 byte and 8 MB." });
-        if (!AllowedImageTypes.Contains(file.ContentType.ToLowerInvariant())) return Results.BadRequest(new { message = "Only JPG, PNG, and WebP images are supported." });
-        var extension = file.ContentType.ToLowerInvariant() switch { "image/png" => ".png", "image/webp" => ".webp", _ => ".jpg" };
-        var storedName = $"{Guid.NewGuid():N}{extension}";
-        await using var stream = file.OpenReadStream();
-        if (!await HasValidImageSignatureAsync(stream, file.ContentType, cancellationToken))
-            return Results.BadRequest(new { message = "The uploaded file content is not a valid JPG, PNG, or WebP image." });
-        stream.Position = 0;
-        await storage.SaveAsync(StorageKeys.Complaint(complaint.TenantId, complaint.Id, storedName), stream, file.ContentType, cancellationToken);
-        var attachment = new ComplaintAttachment
-        {
-            TenantId = complaint.TenantId, ComplaintId = complaint.Id, CommentId = commentId, UploaderMembershipId = uploaderId,
-            FileName = Path.GetFileName(file.FileName), StoredName = storedName, ContentType = file.ContentType, Size = file.Length
-        };
-        db.ComplaintAttachments.Add(attachment);
-        complaint.UpdatedAt = DateTimeOffset.UtcNow;
-        await db.SaveChangesAsync(cancellationToken);
-        return Results.Created($"/api/files/{attachment.Id}", AttachmentPayload(attachment));
+        var result = await AttachmentStore.SaveAsync(file, complaint, commentId, uploaderId, db, storage, cancellationToken);
+        return result.Error is not null ? Results.BadRequest(new { message = result.Error }) : Results.Created($"/api/files/{result.Attachment!.Id}", AttachmentPayload(result.Attachment));
     }
 
     private static async Task<IResult> DownloadAttachmentAsync(Guid id, HttpContext http, ClaimsPrincipal principal, AppDbContext db, IDataProtectionProvider protection, IFileStorage storage, CancellationToken cancellationToken)
     {
-        var attachment = await db.ComplaintAttachments.Include(x => x.Complaint).SingleOrDefaultAsync(x => x.Id == id);
+        var attachment = await db.ComplaintAttachments.AsNoTracking().Include(x => x.Complaint).Include(x => x.Comment).SingleOrDefaultAsync(x => x.Id == id, cancellationToken);
         if (attachment is null) return Results.NotFound();
-        var internalTenant = principal.FindFirstValue("tenant_id");
-        var internalAllowed = Guid.TryParse(internalTenant, out var tenantId) && tenantId == attachment.TenantId;
-        var publicMember = internalAllowed ? null : await CurrentMemberAsync(http, db, protection);
-        if (!internalAllowed && (publicMember is null || publicMember.TenantId != attachment.TenantId || publicMember.MembershipId != attachment.Complaint.CreatedByMembershipId)) return Results.Unauthorized();
+        var allowed = false;
+        if (Guid.TryParse(principal.FindFirstValue("tenant_id"), out var tenantId) && Guid.TryParse(principal.FindFirstValue("membership_id"), out var membershipId))
+            allowed = AttachmentAccess.CanStaffDownload(attachment, tenantId, await ComplaintViewerFactory.ForStaffAsync(db, membershipId, cancellationToken));
+        if (!allowed && await CurrentMemberAsync(http, db, protection) is { } member)
+            allowed = AttachmentAccess.CanResidentDownload(attachment, member.TenantId, member.MembershipId);
+        if (!allowed) return Results.NotFound();
         var stored = await storage.ReadAsync(StorageKeys.Complaint(attachment.TenantId, attachment.ComplaintId, attachment.StoredName), cancellationToken);
-        return stored is null ? Results.NotFound() : Results.File(stored.Content, attachment.ContentType, attachment.FileName);
+        if (stored is null) return Results.NotFound();
+        http.Response.Headers.CacheControl = "private, max-age=300";
+        return Results.File(stored.Content, attachment.ContentType, enableRangeProcessing: true);
     }
 
     private static async Task<PublicMember?> CurrentMemberAsync(HttpContext http, AppDbContext db, IDataProtectionProvider protection)
@@ -331,8 +380,8 @@ public static class PublicEndpoints
             var raw = protection.CreateProtector("SukoonDesk.PublicMember.v1").Unprotect(value);
             if (!Guid.TryParse(raw, out var id)) return null;
             var member = await db.PublicMembers.Include(x => x.Project).Include(x => x.Tenant).Include(x => x.Membership).ThenInclude(x => x.User)
-                .SingleOrDefaultAsync(x => x.Id == id && x.IsActive && x.Membership.Status == MembershipStatus.Active);
-            return member is not null && TenantAccess.IsAvailable(member.Tenant) ? member : null;
+                .SingleOrDefaultAsync(x => x.Id == id && x.IsActive);
+            return member is not null && CanUsePortal(member.Membership) && TenantAccess.IsAvailable(member.Tenant) ? member : null;
         }
         catch { return null; }
     }
@@ -340,39 +389,24 @@ public static class PublicEndpoints
     private static void SetCookie(HttpContext http, IDataProtectionProvider protection, PublicMember member)
     {
         var value = protection.CreateProtector("SukoonDesk.PublicMember.v1").Protect(member.Id.ToString());
-        http.Response.Cookies.Append(CookieName, value, new CookieOptions { HttpOnly = true, SameSite = SameSiteMode.Lax, Secure = http.Request.IsHttps, Expires = DateTimeOffset.UtcNow.AddDays(30), IsEssential = true });
-    }
-
-    private static async Task<string> UniqueNumberAsync(AppDbContext db, Guid tenantId)
-    {
-        string number;
-        do number = $"CMP-{DateTimeOffset.UtcNow.Year}-{Random.Shared.Next(100000, 999999)}";
-        while (await db.Complaints.AnyAsync(x => x.TenantId == tenantId && x.Number == number));
-        return number;
+        http.Response.Cookies.Append(CookieName, value, new CookieOptions { HttpOnly = true, SameSite = SameSiteMode.Lax, Secure = http.Request.IsHttps || !http.RequestServices.GetRequiredService<IWebHostEnvironment>().IsDevelopment(), Expires = DateTimeOffset.UtcNow.AddDays(30), IsEssential = true });
     }
 
     private static object MemberPayload(PublicMember member, Tenant tenant) => new
     {
         member.Id, member.FullName, member.Phone, member.WhatsAppNumber, member.Email, member.PlotNo, member.StreetNo, member.Block,
         member.ProjectId, project = member.Project == null ? null : new { member.Project.Id, member.Project.Name, member.Project.Code },
+        member.BlockId, membershipStatus = member.Membership.Status.ToString(), suspendedUntil = member.Membership.SuspendedUntil, suspensionReason = member.Membership.SuspensionReason,
         member.NotifyByEmail, member.NotifyByWhatsApp,
         tenant = new { tenant.Id, tenant.Name, tenant.Slug }
     };
     private static object AttachmentPayload(ComplaintAttachment x) => new { x.Id, x.FileName, x.ContentType, x.Size, url = $"/api/files/{x.Id}" };
-    private static async Task<bool> HasValidImageSignatureAsync(Stream stream, string contentType, CancellationToken cancellationToken)
-    {
-        var header = new byte[12];
-        var read = await stream.ReadAsync(header.AsMemory(0, header.Length), cancellationToken);
-        if (contentType.Equals("image/jpeg", StringComparison.OrdinalIgnoreCase)) return read >= 3 && header[0] == 0xff && header[1] == 0xd8 && header[2] == 0xff;
-        if (contentType.Equals("image/png", StringComparison.OrdinalIgnoreCase)) return read >= 8 && header.AsSpan(0, 8).SequenceEqual(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 });
-        return read >= 12 && header.AsSpan(0, 4).SequenceEqual("RIFF"u8) && header.AsSpan(8, 4).SequenceEqual("WEBP"u8);
-    }
     private static string Digits(string? value) => Regex.Replace(value ?? string.Empty, "[^0-9]", string.Empty);
     private static string Address(string plotNo, string streetNo, string? block, string project) => $"Plot {plotNo}, Street {streetNo}{(string.IsNullOrWhiteSpace(block) ? "" : $", Block {block.Trim()}")}, {project}";
-    private static string Address(PublicMember x) => $"Plot {x.PlotNo}, Street {x.StreetNo}{(string.IsNullOrWhiteSpace(x.Block) ? "" : $", Block {x.Block}")}{(x.Project is null ? "" : $", {x.Project.Name}")}";
 }
 
-public sealed record PublicRegistrationRequest(string? SocietySlug, string? FullName, string? Cnic, string? Phone, string? WhatsAppNumber, string? Email, string? Password, string? PlotNo, string? StreetNo, string? Block, Guid? ProjectId, bool NotifyByEmail = true, bool NotifyByWhatsApp = false);
+public sealed record PublicRegistrationRequest(string? SocietySlug, string? FullName, string? Cnic, string? Phone, string? WhatsAppNumber, string? Email, string? Password, string? PlotNo, string? StreetNo, string? Block, Guid? ProjectId, bool NotifyByEmail = true, bool NotifyByWhatsApp = false, Guid? BlockId = null);
+public sealed record PublicBlockRequest(Guid ProjectId, Guid BlockId);
 public sealed record PublicSignInRequest(string? Identifier, string? Cnic, string Password);
-public sealed record PublicComplaintRequest(string Title, string Description, string? Location, Guid CategoryId, ComplaintPriority? Priority);
+public sealed record PublicComplaintRequest(string Title, string Description, string? Location, Guid CategoryId, ComplaintPriority? Priority, bool PolicyAccepted = false);
 public sealed record PublicCommentRequest(string Body);

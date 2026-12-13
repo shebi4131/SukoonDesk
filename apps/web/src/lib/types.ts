@@ -5,6 +5,7 @@ export type CurrentUser = {
   email: string
   mustChangePassword: boolean
   isPlatformAdmin: boolean
+  isPlatformWorkspace: boolean
   tenant: { tenantId: string; name: string; slug: string }
   roles: string[]
   permissions: string[]
@@ -68,6 +69,8 @@ export type Dashboard = {
     backlog: Array<{ name: string; value: number }>
   }
   recent: Array<{ id: string; number: string; title: string; status: string; priority: string; dueAt: string; createdAt: string; category: string; assignee: string | null; resident: string; residentWhatsApp: string | null; source: string }>
+  supervisors?: SupervisorReportRow[]
+  awaitingApproval?: number
 }
 
 export type ComplaintCategory = {
@@ -120,6 +123,13 @@ export type ComplaintDetail = {
   comments: Array<{ id: string; body: string; isInternal: boolean; createdAt: string; author: string; authorMembershipId: string; attachments: Attachment[] }>
   history: Array<{ id: string; fromStatus: string | null; toStatus: string; note: string; createdAt: string; actor: string }>
   feedback: { rating: number; comment: string; createdAt: string } | null
+  approvedAt: string | null
+  approvedBy: string | null
+  declineReason: string | null
+  statusLabel: string
+  block: { id: string; name: string } | null
+  autoCloseAt: string | null
+  viewer: { canApprove: boolean; isOwner: boolean; allowed: string[] }
 }
 
 export type Attachment = { id: string; fileName: string; contentType: string; size: number; url: string }
@@ -138,13 +148,17 @@ export type PublicMember = {
   notifyByEmail: boolean
   notifyByWhatsApp: boolean
   tenant: { id: string; name: string; slug: string }
+  blockId: string | null
+  membershipStatus: string
+  suspendedUntil: string | null
+  suspensionReason: string | null
 }
 
 export type PublicSociety = {
   id: string
   name: string
   slug: string
-  projects: Array<{ id: string; name: string; code: string; description: string }>
+  projects: Array<{ id: string; name: string; code: string; description: string; blocks: Array<{ id: string; name: string; code: string }> }>
   categories: Array<{ id: string; name: string; description: string; color: string; defaultSlaHours: number }>
 }
 
@@ -162,6 +176,14 @@ export type PublicComplaint = {
   attachments: Attachment[]
   comments: Array<{ id: string; body: string; createdAt: string; author: string; attachments: Attachment[] }>
   history: Array<{ toStatus: string; note: string; createdAt: string }>
+  statusLabel: string
+  approvedAt: string | null
+  resolvedAt: string | null
+  closedAt: string | null
+  declineReason: string | null
+  block: string | null
+  supervisor: { name: string; phone: string | null } | null
+  autoCloseAt: string | null
 }
 
 export type Member = {
@@ -201,4 +223,10 @@ export type ReportOverview = {
   backlog: Array<{ name: string; value: number }>
   trend: Array<{ label: string; created: number; resolved: number }>
   recent: Array<{ number: string; title: string; category: string; status: string; priority: string; resident: string; assignee: string; createdAt: string; dueAt: string }>
+}
+
+export type SupervisorReportRow = {
+  membershipId: string; name: string; blocks: string[]; assigned: number; open: number; inProgress: number; completed: number; closed: number
+  reopened: number; overdue: number; avgHoursToStart: number | null; avgHoursToComplete: number | null; avgHoursToClose: number | null
+  completionRate: number; avgRating: number | null
 }
