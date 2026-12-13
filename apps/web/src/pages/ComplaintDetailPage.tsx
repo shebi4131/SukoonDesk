@@ -46,7 +46,7 @@ export function ComplaintDetailPage() {
   const assign = useMutation({ mutationFn: (membershipId: string) => api<void>(`/api/complaints/${id}/assign`, { method: 'POST', body: JSON.stringify({ membershipId, note: '' }) }), onError, onSuccess: refresh })
   const submitFeedback = useMutation({ mutationFn: () => api<void>(`/api/complaints/${id}/feedback`, { method: 'POST', body: JSON.stringify({ rating, comment: feedback }) }), onError, onSuccess: refresh })
   const updateComplaint = useMutation({ mutationFn: () => api<void>(`/api/complaints/${id}`, { method: 'PUT', body: JSON.stringify(editDraft) }), onError, onSuccess: async () => { setEditing(false); await refresh() } })
-  const deleteComplaint = useMutation({ mutationFn: () => api<void>(`/api/complaints/${id}`, { method: 'DELETE' }), onSuccess: () => navigate('/app/complaints', { replace: true }), onError })
+  const deleteComplaint = useMutation({ mutationFn: () => api<void>(`/api/complaints/${id}`, { method: 'DELETE' }), onSuccess: async () => { await Promise.all(['complaints', 'dashboard'].map(key => queryClient.invalidateQueries({ queryKey: [key] }))); navigate('/app/complaints', { replace: true, state: { notice: item ? `Complaint ${item.number} deleted.` : 'Complaint deleted.' } }) }, onError })
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editText, setEditText] = useState('')
   const editComment = useMutation({

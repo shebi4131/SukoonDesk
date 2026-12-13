@@ -182,14 +182,14 @@ public static class ComplaintEndpoints
         return Results.NoContent();
     }
 
-    private static async Task<IResult> DeleteAsync(Guid id, ClaimsPrincipal principal, AppDbContext db, IFileStorage storage, CancellationToken cancellationToken)
+    private static async Task<IResult> DeleteAsync(Guid id, ClaimsPrincipal principal, AppDbContext db, IFileStorage storage, ILoggerFactory loggers, CancellationToken cancellationToken)
     {
         var (tenantId, membershipId) = Context(principal);
         var complaint = await VisibleComplaintAsync(db, tenantId, membershipId, id);
         if (complaint is null) return Results.NotFound();
         db.Complaints.Remove(complaint);
         await db.SaveChangesAsync();
-        await storage.DeletePrefixAsync(StorageKeys.ComplaintPrefix(tenantId, id), cancellationToken);
+        await StorageCleanup.TryDeletePrefixAsync(storage, StorageKeys.ComplaintPrefix(tenantId, id), loggers.CreateLogger("Complaints"), cancellationToken);
         return Results.NoContent();
     }
 
@@ -206,18 +206,17 @@ public static class ComplaintEndpoints
         return Results.NoContent();
     }
 
-    private static async Task<IResult> DeleteCommentAsync(Guid id, Guid commentId, ClaimsPrincipal principal, AppDbContext db, IFileStorage storage, CancellationToken cancellationToken)
+    private static async Task<IResult> DeleteCommentAsync(Guid id, Guid commentId, ClaimsPrincipal principal, AppDbContext db, IFileStorage storage, ILoggerFactory loggers, CancellationToken cancellationToken)
     {
         var (tenantId, membershipId) = Context(principal);
         if (await VisibleComplaintAsync(db, tenantId, membershipId, id) is null) return Results.NotFound();
         var comment = await db.ComplaintComments.Include(x => x.Attachments).SingleOrDefaultAsync(x => x.Id == commentId && x.ComplaintId == id && x.TenantId == tenantId);
         if (comment is null) return Results.NotFound();
-        foreach (var attachment in comment.Attachments)
-        {
-            await storage.DeleteAsync(StorageKeys.Complaint(tenantId, id, attachment.StoredName), cancellationToken);
-        }
+        var keys = comment.Attachments.Select(attachment => StorageKeys.Complaint(tenantId, id, attachment.StoredName)).ToList();
         db.ComplaintComments.Remove(comment);
         await db.SaveChangesAsync();
+        var logger = loggers.CreateLogger("Complaints");
+        foreach (var key in keys) await StorageCleanup.TryDeleteAsync(storage, key, logger, cancellationToken);
         return Results.NoContent();
     }
 
